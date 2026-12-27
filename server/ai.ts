@@ -45,35 +45,158 @@ function isTransientError(error: unknown): boolean {
   );
 }
 
-function mapGeminiError(error: unknown): Error {
-  const raw = error instanceof Error ? error.message : String(error);
-  const lower = raw.toLowerCase();
+interface ExtractedApiError {
+  readonly status: number | null;
+  readonly reason: string;
+  readonly detailMessage: string;
+}
+
+function parseGoogleErrorJson(text: string): { reason: string; message: string } | null {
+  try {
+    const parsed = JSON.parse(text) as {
+      error?: {
+        message?: string;
+        status?: string;
+        details?: readonly { reason?: string; '@type'?: string }[];
+      };
+      message?: string;
+    };
+    const errObj = parsed.error;
+    const msg =
+      (typeof errObj?.message === 'string' && errObj.message.trim()) ||
+      (typeof parsed.message === 'string' && parsed.message.trim()) ||
+      '';
+    const detailReason = Array.isArray(errObj?.details)
+      ? errObj.details.find((d) => typeof d?.reason === 'string')?.reason ?? ''
+      : '';
+    const statusStr = typeof errObj?.status === 'string' ? errObj.status : '';
+    const reason = detailReason || statusStr;
+    if (msg || reason) {
+      return { reason, message: msg };
+    }
+  } catch {
+    // bukan JSON
+  }
+  return null;
+}
+
+async function extractApiErrorDetails(error: unknown): Promise<ExtractedApiError> {
+  const fallbackMsg = error instanceof Error ? error.message : String(error);
+  if (!error || typeof error !== 'object') {
+    return { status: null, reason: '', detailMessage: fallbackMsg };
+  }
+
+  const obj = error as Record<string, unknown>;
+  const rawStatus = obj.statusCode ?? obj.status;
+  const status =
+    typeof rawStatus === 'number' && Number.isFinite(rawStatus)
+      ? rawStatus
+      : (() => {
+          const m = fallbackMsg.match(/\b([45]\d{2})\b/);
+          return m?.[1] ? Number.parseInt(m[1], 10) : null;
+        })();
+
+  const candidates: string[] = [];
+  if (typeof obj.body === 'string' && obj.body.trim()) {
+    candidates.push(obj.body.trim());
+  } else if (obj.body && typeof obj.body === 'object') {
+    try {
+      candidates.push(JSON.stringify(obj.body));
+    } catch {
+      // abaikan
+    }
+  }
+  if (typeof obj.rawValue === 'string' && obj.rawValue.trim()) {
+    candidates.push(obj.rawValue.trim());
+  }
+  if (typeof obj.responseText === 'string' && obj.responseText.trim()) {
+    candidates.push(obj.responseText.trim());
+  }
+
+  const httpMeta = obj.httpMeta;
+  if (httpMeta && typeof httpMeta === 'object') {
+    const resp = (httpMeta as Record<string, unknown>).response;
+    if (resp && typeof (resp as Response).text === 'function') {
+      try {
+        const resObj = resp as Response;
+        if (!resObj.bodyUsed) {
+          const bodyText = (await resObj.clone().text()).trim();
+          if (bodyText) candidates.push(bodyText);
+        }
+      } catch {
+        // abaikan jika stream sudah terbaca
+      }
+    }
+  }
+
+  for (const cand of candidates) {
+    const parsed = parseGoogleErrorJson(cand);
+    if (parsed) {
+      return {
+        status,
+        reason: parsed.reason,
+        detailMessage: parsed.message || cand.slice(0, 300),
+      };
+    }
+  }
+
+  if (candidates[0]) {
+    return { status, reason: '', detailMessage: candidates[0].slice(0, 300) };
+  }
+
+  return {
+    status,
+    reason: '',
+    detailMessage: fallbackMsg.replace(/:\s*\{"httpMeta":[\s\S]*$/, '').trim() || fallbackMsg,
+  };
+}
+
+async function mapGeminiError(error: unknown): Promise<Error> {
+  const details = await extractApiErrorDetails(error);
+  console.error('[ADM_PRO][Gemini Error]', {
+    status: details.status,
+    reason: details.reason,
+    detail: details.detailMessage,
+  });
+
+  const combined = `${details.reason} ${details.detailMessage}`.toLowerCase();
 
   if (
-    lower.includes('api_key_invalid') ||
-    lower.includes('permission_denied') ||
-    lower.includes('403') ||
-    lower.includes('401') ||
-    lower.includes('invalid api key')
+    combined.includes('api_key_invalid') ||
+    combined.includes('api key not valid') ||
+    combined.includes('invalid api key') ||
+    combined.includes('permission_denied') ||
+    details.status === 403 ||
+    details.status === 401
   ) {
     return new Error(
-      'Kunci API Gemini tidak valid atau belum memiliki izin. Periksa kembali di panel Settings > Secrets.'
+      'Kunci API Gemini tidak valid atau belum memiliki izin. Periksa kembali kunci API di panel Settings > Secrets.'
     );
   }
 
-  if (lower.includes('resource_exhausted') || lower.includes('429') || lower.includes('quota')) {
+  if (
+    combined.includes('resource_exhausted') ||
+    combined.includes('quota') ||
+    details.status === 429
+  ) {
     return new Error(
       'Batas permintaan gratis Gemini sedang penuh sementara (429). Tunggu beberapa saat lalu coba lagi, atau tingkatkan paket kunci API di panel Settings > Secrets.'
     );
   }
 
-  if (lower.includes('not_found') || lower.includes('404')) {
+  if (combined.includes('not_found') || details.status === 404) {
     return new Error(
       `Model AI (${GEMINI_MODEL}) tidak ditemukan (404). Silakan coba ulang atau periksa konfigurasi model di server.`
     );
   }
 
-  return error instanceof Error ? error : new Error(raw || 'Gagal menghubungi layanan AI Gemini.');
+  if (details.status === 400) {
+    return new Error(
+      `Permintaan ke AI Gemini ditolak (400): ${details.detailMessage || 'Format permintaan tidak diterima server AI.'}`
+    );
+  }
+
+  return new Error(details.detailMessage || 'Gagal menghubungi layanan AI Gemini.');
 }
 
 async function sleep(ms: number): Promise<void> {
@@ -92,10 +215,10 @@ async function executeWithRetry<T>(fn: () => Promise<T>): Promise<T> {
         await sleep(800 * attempt);
         continue;
       }
-      throw mapGeminiError(error);
+      throw await mapGeminiError(error);
     }
   }
-  throw mapGeminiError(lastError);
+  throw await mapGeminiError(lastError);
 }
 
 export async function callGeminiText(
@@ -106,13 +229,17 @@ export async function callGeminiText(
   }
 ): Promise<string> {
   const ai = createGeminiClient();
+  const explicitThinking =
+    options.thinkingLevel && options.thinkingLevel !== 'high'
+      ? options.thinkingLevel
+      : undefined;
   return executeWithRetry(async () => {
     const interaction = await ai.interactions.create({
       model: GEMINI_MODEL,
       input: prompt,
       system_instruction: options.systemInstruction,
-      ...(options.thinkingLevel
-        ? { generation_config: { thinking_level: options.thinkingLevel } }
+      ...(explicitThinking
+        ? { generation_config: { thinking_level: explicitThinking } }
         : {}),
       store: false,
     });
@@ -133,13 +260,17 @@ export async function callGeminiJson(
   }
 ): Promise<string> {
   const ai = createGeminiClient();
+  const explicitThinking =
+    options.thinkingLevel && options.thinkingLevel !== 'high'
+      ? options.thinkingLevel
+      : undefined;
   return executeWithRetry(async () => {
     const interaction = await ai.interactions.create({
       model: GEMINI_MODEL,
       input: prompt,
       system_instruction: options.systemInstruction,
-      ...(options.thinkingLevel
-        ? { generation_config: { thinking_level: options.thinkingLevel } }
+      ...(explicitThinking
+        ? { generation_config: { thinking_level: explicitThinking } }
         : {}),
       response_format: {
         type: 'text',
