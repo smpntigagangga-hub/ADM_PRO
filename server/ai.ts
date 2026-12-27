@@ -3,20 +3,24 @@ import type { AiStatus, KalenderKategori } from '../src/types/domain.ts';
 
 export const GEMINI_MODEL = 'gemini-4-hydrogen';
 
-function getGeminiApiKey(): string {
-  return (process.env.GEMINI_API_KEY ?? '')
+function cleanKey(raw: string | undefined): string {
+  return (raw ?? '')
     .trim()
     .replace(/^["']|["']$/g, '')
     .trim();
 }
 
-function createGeminiClient(): GoogleGenAI {
-  const apiKey = getGeminiApiKey();
-  if (!apiKey) {
-    throw new Error(
-      'Layanan AI Gemini belum aktif di server. Periksa pengaturan kunci API pada panel Settings > Secrets.'
-    );
-  }
+function getCandidateApiKeys(): string[] {
+  const candidates = [
+    cleanKey(process.env.GEMINI_API_KEY_CUSTOM),
+    cleanKey(process.env.CUSTOM_GEMINI_API_KEY),
+    cleanKey(process.env.GOOGLE_AI_API_KEY),
+    cleanKey(process.env.GEMINI_API_KEY),
+  ].filter((k) => k.length > 0);
+  return Array.from(new Set(candidates));
+}
+
+function createGeminiClient(apiKey: string): GoogleGenAI {
   return new GoogleGenAI({
     apiKey,
     httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
@@ -24,7 +28,7 @@ function createGeminiClient(): GoogleGenAI {
 }
 
 export function getAiStatus(): AiStatus {
-  const configured = getGeminiApiKey().length > 0;
+  const configured = getCandidateApiKeys().length > 0;
   return {
     configured,
     provider: 'Gemini',
@@ -196,6 +200,12 @@ async function mapGeminiError(error: unknown): Promise<Error> {
     );
   }
 
+  if (combined.includes('access_token_type_unsupported')) {
+    return new Error(
+      'Kunci API pada GEMINI_API_KEY di panel Settings > Secrets belum terpilih, sudah kedaluwarsa, atau belum didukung (kemungkinan terbatasi akun sekolah/organisasi). Pilih kunci Gemini yang aktif di dropdown GEMINI_API_KEY, atau buat API key gratis dari akun Gmail pribadi di aistudio.google.com/apikey lalu simpan di Settings > Secrets dengan nama GEMINI_API_KEY_CUSTOM.'
+    );
+  }
+
   if (
     combined.includes('api_key_invalid') ||
     combined.includes('api key not valid') ||
@@ -206,7 +216,7 @@ async function mapGeminiError(error: unknown): Promise<Error> {
     details.status === 401
   ) {
     return new Error(
-      'Kunci API Gemini tidak valid atau belum memiliki izin. Pastikan GEMINI_API_KEY di panel Settings > Secrets adalah kunci API Gemini dari Google AI Studio tanpa spasi atau tanda kutip tambahan.'
+      'Kunci API Gemini tidak valid atau belum memiliki izin. Pilih kunci yang valid pada GEMINI_API_KEY di Settings > Secrets, atau tambahkan secret baru bernama GEMINI_API_KEY_CUSTOM dengan API key dari Google AI Studio (tanpa spasi/tanda kutip).'
     );
   }
 
@@ -239,19 +249,44 @@ async function sleep(ms: number): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-async function executeWithRetry<T>(fn: () => Promise<T>): Promise<T> {
-  const maxAttempts = 2;
+async function isAuthKeyError(error: unknown): Promise<boolean> {
+  const details = await extractApiErrorDetails(error);
+  const combined = `${details.reason} ${details.detailMessage}`.toLowerCase();
+  return (
+    details.status === 401 ||
+    details.status === 403 ||
+    combined.includes('api_key_invalid') ||
+    combined.includes('access_token_type_unsupported') ||
+    combined.includes('api key not valid')
+  );
+}
+
+async function executeWithRetry<T>(fn: (ai: GoogleGenAI) => Promise<T>): Promise<T> {
+  const keys = getCandidateApiKeys();
+  if (keys.length === 0) {
+    throw new Error(
+      'Layanan AI Gemini belum aktif di server. Pilih kunci pada GEMINI_API_KEY atau tambahkan GEMINI_API_KEY_CUSTOM di panel Settings > Secrets.'
+    );
+  }
+
   let lastError: unknown;
-  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
-    try {
-      return await fn();
-    } catch (error) {
-      lastError = error;
-      if (attempt < maxAttempts && isTransientError(error)) {
-        await sleep(800 * attempt);
-        continue;
+  for (let keyIdx = 0; keyIdx < keys.length; keyIdx += 1) {
+    const ai = createGeminiClient(keys[keyIdx]!);
+    const maxAttempts = 2;
+    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+      try {
+        return await fn(ai);
+      } catch (error) {
+        lastError = error;
+        if (attempt < maxAttempts && isTransientError(error)) {
+          await sleep(800 * attempt);
+          continue;
+        }
+        if (keyIdx < keys.length - 1 && (await isAuthKeyError(error))) {
+          break;
+        }
+        throw await mapGeminiError(error);
       }
-      throw await mapGeminiError(error);
     }
   }
   throw await mapGeminiError(lastError);
@@ -264,12 +299,11 @@ export async function callGeminiText(
     readonly thinkingLevel?: ThinkingLevel;
   }
 ): Promise<string> {
-  const ai = createGeminiClient();
   const explicitThinking =
     options.thinkingLevel && options.thinkingLevel !== 'high'
       ? options.thinkingLevel
       : undefined;
-  return executeWithRetry(async () => {
+  return executeWithRetry(async (ai) => {
     const interaction = await ai.interactions.create({
       model: GEMINI_MODEL,
       input: prompt,
@@ -295,12 +329,11 @@ export async function callGeminiJson(
     readonly thinkingLevel?: ThinkingLevel;
   }
 ): Promise<string> {
-  const ai = createGeminiClient();
   const explicitThinking =
     options.thinkingLevel && options.thinkingLevel !== 'high'
       ? options.thinkingLevel
       : undefined;
-  return executeWithRetry(async () => {
+  return executeWithRetry(async (ai) => {
     const interaction = await ai.interactions.create({
       model: GEMINI_MODEL,
       input: prompt,
