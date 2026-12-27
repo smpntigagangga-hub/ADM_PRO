@@ -321,22 +321,40 @@ export async function callGeminiText(
   });
 }
 
+export interface GeminiMediaPart {
+  readonly type: 'image' | 'document';
+  readonly mime_type: string;
+  readonly data: string;
+}
+
 export async function callGeminiJson(
   prompt: string,
   options: {
     readonly systemInstruction: string;
     readonly schema: Record<string, unknown>;
     readonly thinkingLevel?: ThinkingLevel;
+    readonly media?: readonly GeminiMediaPart[];
   }
 ): Promise<string> {
   const explicitThinking =
     options.thinkingLevel && options.thinkingLevel !== 'high'
       ? options.thinkingLevel
       : undefined;
+  const inputPayload =
+    options.media && options.media.length > 0
+      ? [
+          ...options.media.map((m) => ({
+            type: m.type,
+            mime_type: m.mime_type,
+            data: m.data,
+          })),
+          { type: 'text' as const, text: prompt },
+        ]
+      : prompt;
   return executeWithRetry(async (ai) => {
     const interaction = await ai.interactions.create({
       model: GEMINI_MODEL,
-      input: prompt,
+      input: inputPayload,
       system_instruction: options.systemInstruction,
       ...(explicitThinking
         ? { generation_config: { thinking_level: explicitThinking } }
@@ -387,6 +405,11 @@ export const SCHEDULE_JSON_SCHEMA: Record<string, unknown> = {
 export const CALENDAR_JSON_SCHEMA: Record<string, unknown> = {
   type: 'object',
   properties: {
+    ringkasan: {
+      type: 'string',
+      description:
+        'Ringkasan singkat bahasa Indonesia mengenai bulan yang berhasil dipindai, cakupan agenda, dan catatan bila ada bagian kalender yang kurang terbaca.',
+    },
     events: {
       type: 'array',
       items: {
@@ -498,6 +521,7 @@ export function sanitizeParsedCalendarEvents(rawJson: string): ParsedCalendarEve
 
   if (!Array.isArray(parsed.events)) return [];
 
+  const seen = new Set<string>();
   const results: ParsedCalendarEventDraft[] = [];
   for (const item of parsed.events) {
     if (!item || typeof item !== 'object') continue;
@@ -520,6 +544,9 @@ export function sanitizeParsedCalendarEvents(rawJson: string): ParsedCalendarEve
       /^\d{4}-\d{2}-\d{2}$/.test(tglSelesai) &&
       tglSelesai >= tglMulai
     ) {
+      const dedupeKey = `${tglMulai}|${tglSelesai}|${judul.toLowerCase()}`;
+      if (seen.has(dedupeKey)) continue;
+      seen.add(dedupeKey);
       results.push({
         judul,
         tanggal_mulai: tglMulai,
@@ -530,5 +557,10 @@ export function sanitizeParsedCalendarEvents(rawJson: string): ParsedCalendarEve
     }
   }
 
+  results.sort((a, b) =>
+    a.tanggal_mulai.localeCompare(b.tanggal_mulai) ||
+    a.tanggal_selesai.localeCompare(b.tanggal_selesai) ||
+    a.judul.localeCompare(b.judul)
+  );
   return results;
 }

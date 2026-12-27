@@ -192,27 +192,100 @@ async function startServer() {
   });
 
   app.post('/api/ai/analyze-calendar', requireFirebaseAuth, async (req, res) => {
-    const text = cleanText(req.body?.text, 25000);
+    const text = cleanText(req.body?.text, 60000);
     const tahunAjaran = cleanText(req.body?.tahun_ajaran, 30);
     const semesterLabel = cleanText(req.body?.semester_label, 80);
 
-    if (text.length < 20) {
-      res.status(400).json({ error: 'Isi teks Kalender Pendidikan minimal 20 karakter.' });
+    const rawAttachment = req.body?.fileAttachment as
+      | { fileName?: unknown; mimeType?: unknown; dataBase64?: unknown }
+      | undefined;
+
+    let mediaPart:
+      | { type: 'image' | 'document'; mime_type: string; data: string }
+      | null = null;
+    if (
+      rawAttachment &&
+      typeof rawAttachment.dataBase64 === 'string' &&
+      rawAttachment.dataBase64.trim().length > 0 &&
+      rawAttachment.dataBase64.length <= 12_000_000
+    ) {
+      const fName = cleanText(rawAttachment.fileName, 180).toLowerCase();
+      const rawMime = cleanText(rawAttachment.mimeType, 100).toLowerCase();
+      const b64 = rawAttachment.dataBase64.includes(',')
+        ? (rawAttachment.dataBase64.split(',')[1] ?? '')
+        : rawAttachment.dataBase64.trim();
+      if (rawMime === 'application/pdf' || fName.endsWith('.pdf')) {
+        mediaPart = { type: 'document', mime_type: 'application/pdf', data: b64 };
+      } else if (
+        rawMime === 'image/png' ||
+        rawMime === 'image/jpeg' ||
+        rawMime === 'image/jpg' ||
+        rawMime === 'image/webp' ||
+        /\.(png|jpe?g|webp)$/.test(fName)
+      ) {
+        const normalizedMime =
+          rawMime === 'image/png' || fName.endsWith('.png')
+            ? 'image/png'
+            : rawMime === 'image/webp' || fName.endsWith('.webp')
+              ? 'image/webp'
+              : 'image/jpeg';
+        mediaPart = { type: 'image', mime_type: normalizedMime, data: b64 };
+      }
+    }
+
+    if (!mediaPart && text.length < 20) {
+      res.status(400).json({
+        error: 'Unggah file Kalender Pendidikan (PDF/PNG/JPG) atau isi teks minimal 20 karakter.',
+      });
       return;
     }
 
     try {
-      const rawJson = await callGeminiJson(
-        `Tahun Ajaran: ${tahunAjaran || '-'}\nSemester: ${semesterLabel || '-'}\n\nIsi dokumen Kalender Pendidikan:\n${text}`,
-        {
-          systemInstruction:
-            'Anda adalah analis Kalender Pendidikan Indonesia yang sangat teliti. Konversikan seluruh tanggal berbahasa Indonesia (contoh: "13–15 Juli 2026" menjadi tanggal_mulai "2026-07-13" dan tanggal_selesai "2026-07-15") ke format JSON sesuai skema. Pastikan menangkap seluruh agenda penting: permulaan tahun ajaran & MPLS, asesmen sumatif/PTS/ASTS/PAS/ASAS/ujian sekolah/pembagian rapor, libur semester, libur nasional, libur keagamaan, dan libur khusus daerah. Set is_efektif = false untuk hari libur, ujian, MPLS, dan pembagian rapor yang memotong kegiatan belajar efektif.',
-          schema: CALENDAR_JSON_SCHEMA,
-          thinkingLevel: 'high',
-        }
-      );
+      const promptParts = [
+        `Tahun Ajaran: ${tahunAjaran || '-'}`,
+        `Semester yang dipilih: ${semesterLabel || '-'}`,
+        mediaPart
+          ? 'Lampiran asli dokumen Kalender Pendidikan disertakan di atas. Baca langsung seluruh halaman, tabel kalender bulanan, kotak tanggal berwarna/merah, garis penanda rentang, catatan kaki, dan legenda warna/simbol.'
+          : '',
+        text.length > 0
+          ? `\nTeks pendukung hasil ekstraksi/tempelan:\n${text}`
+          : '\n(Tidak ada teks tambahan; ekstrak seluruh agenda langsung dari lampiran dokumen/gambar.)',
+      ]
+        .filter(Boolean)
+        .join('\n');
+
+      const rawJson = await callGeminiJson(promptParts, {
+        systemInstruction:
+          'Anda adalah auditor Kalender Pendidikan Dinas Pendidikan Indonesia yang sangat teliti dan tidak pernah melewatkan satu pun agenda.\n' +
+          'Lakukan pemindaian SISTEMATIS BULAN DEMI BULAN (Semester Ganjil: Juli–Desember; Semester Genap: Januari–Juni) pada seluruh halaman, grid warna, tanggal merah, legenda, dan catatan kaki.\n' +
+          'Wajib tangkap SEMUA agenda berikut (pisahkan per kegiatan/rentang tanggal, jangan digabung menjadi satu jika berbeda):\n' +
+          '1. Permulaan Tahun Ajaran / Hari Pertama Masuk Sekolah dan MPLS / Masa Pengenalan Lingkungan Sekolah.\n' +
+          '2. SELURUH Hari Libur Nasional, Cuti Bersama, dan Libur Keagamaan (termasuk tanggal merah di tabel kalender maupun catatan kaki).\n' +
+          '3. Libur Khusus Daerah, Libur Awal Ramadan, Libur Idul Fitri / Lebaran, Natal/Tahun Baru, dan hari besar keagamaan lainnya.\n' +
+          '4. Seluruh Jadwal Evaluasi & Asesmen: ANBK/Asesmen Nasional, PTS/ASTS, PAS/ASAS, PAT/ASAT, Ujian Sekolah/PSA/UKK, pengolahan nilai, dan pembagian rapor.\n' +
+          '5. Libur Semester (Ganjil/Genap), Jeda Tengah Semester, Libur Kenaikan Kelas, dan Libur Akhir Tahun Ajaran.\n' +
+          '6. Kegiatan sekolah yang memotong pembelajaran tatap muka efektif (classmeeting, jeda pasca-ujian, rapat kelulusan, IHT/workshop guru, dsb.).\n' +
+          'Aturan tanggal & status:\n' +
+          '- Format wajib YYYY-MM-DD. Jika kegiatan hanya 1 hari, tanggal_selesai sama dengan tanggal_mulai.\n' +
+          '- Gunakan tahun yang tepat sesuai Tahun Ajaran (contoh TA 2026/2027: Juli–Desember = 2026, Januari–Juni = 2027).\n' +
+          '- Bila Semester yang dipilih memiliki rentang tanggal jelas, utamakan agenda yang berada dalam rentang semester tersebut (atau tumpang tindih dengan bulan semester tersebut).\n' +
+          '- Set is_efektif = false untuk libur, MPLS, asesmen/ujian, pembagian rapor, classmeeting/jeda yang memotong jam belajar efektif. Set is_efektif = true hanya bila pembelajaran efektif tetap berjalan.\n' +
+          '- Jangan mengarang tanggal yang tidak ada di dokumen. Isi kolom "ringkasan" secara singkat tentang bulan yang terbaca dan catatan bila ada bagian buram/terpotong.',
+        schema: CALENDAR_JSON_SCHEMA,
+        thinkingLevel: 'high',
+        ...(mediaPart ? { media: [mediaPart] } : {}),
+      });
       const events = sanitizeParsedCalendarEvents(rawJson);
-      res.json({ events });
+      let summary = '';
+      try {
+        const parsedObj = JSON.parse(rawJson) as { ringkasan?: unknown };
+        if (typeof parsedObj.ringkasan === 'string') {
+          summary = parsedObj.ringkasan.trim().slice(0, 600);
+        }
+      } catch {
+        // abaikan bila ringkasan tidak tersedia
+      }
+      res.json({ events, summary, usedMultimodal: Boolean(mediaPart) });
     } catch (error) {
       const msg = error instanceof Error ? error.message : 'Gagal menganalisis kalender.';
       res.status(getAiStatus().configured ? 502 : 503).json({ error: msg });

@@ -8,7 +8,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { apiRequest, ApiError } from '../../lib/api';
-import { readFileAsBase64 } from '../../lib/fileUpload';
+import { readFileAsBase64, type EncodedFilePayload } from '../../lib/fileUpload';
 import { formatFriendlyFirestoreError } from '../../lib/firebase';
 import {
   createBulkKalenderEvents,
@@ -49,6 +49,8 @@ export function KalenderPage({
   const [selectedSemId, setSelectedSemId] = useState('');
   const [kaldikText, setKaldikText] = useState('');
   const [fileName, setFileName] = useState('');
+  const [fileAttachment, setFileAttachment] = useState<EncodedFilePayload | null>(null);
+  const [aiSummary, setAiSummary] = useState<string>('');
   const [isReadingFile, setIsReadingFile] = useState(false);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [aiDrafts, setAiDrafts] = useState<AiEventDraft[]>([]);
@@ -82,11 +84,25 @@ export function KalenderPage({
     if (!file) return;
     setError(null);
     setMessage(null);
+    setAiSummary('');
     setFileName(file.name);
     setIsReadingFile(true);
 
+    const isMultimodalDoc =
+      file.type === 'application/pdf' ||
+      file.type === 'image/png' ||
+      file.type === 'image/jpeg' ||
+      file.type === 'image/jpg' ||
+      file.type === 'image/webp' ||
+      /\.(pdf|png|jpe?g|webp)$/i.test(file.name);
+
     try {
       const payload = await readFileAsBase64(file);
+      if (isMultimodalDoc && file.size <= 8 * 1024 * 1024) {
+        setFileAttachment(payload);
+      } else {
+        setFileAttachment(null);
+      }
       const res = await apiRequest<{
         format: string;
         text: string;
@@ -96,7 +112,11 @@ export function KalenderPage({
         body: payload,
       });
       setKaldikText(res.text);
-      if (res.warning) {
+      if (isMultimodalDoc && file.size <= 8 * 1024 * 1024) {
+        setMessage(
+          `File ${res.format} "${file.name}" siap dianalisis dalam mode baca visual langsung (PDF/gambar asli dikirim bersama teks ke AI Gemini agar tabel, warna merah & legenda terbaca lengkap).`
+        );
+      } else if (res.warning) {
         setError(res.warning);
       } else {
         setMessage(
@@ -120,6 +140,7 @@ export function KalenderPage({
   const handleAnalyzeWithAi = async () => {
     setError(null);
     setMessage(null);
+    setAiSummary('');
 
     if (!currentSemester) {
       setError(
@@ -127,9 +148,9 @@ export function KalenderPage({
       );
       return;
     }
-    if (kaldikText.trim().length < 20) {
+    if (!fileAttachment && kaldikText.trim().length < 20) {
       setError(
-        'Teks Kalender Pendidikan masih terlalu pendek (minimal 20 karakter). Unggah file dokumen atau tempel isi kalender di kotak teks terlebih dahulu.'
+        'Unggah file Kalender Pendidikan (PDF/PNG/JPG) atau tempel isi kalender (minimal 20 karakter) terlebih dahulu.'
       );
       return;
     }
@@ -138,22 +159,27 @@ export function KalenderPage({
     try {
       const res = await apiRequest<{
         events: Omit<AiEventDraft, 'selected'>[];
+        summary?: string;
+        usedMultimodal?: boolean;
       }>('/api/ai/analyze-calendar', {
         method: 'POST',
         body: {
           text: kaldikText,
           tahun_ajaran: currentTa?.nama ?? '',
           semester_label: `${currentSemester.jenis} (${currentSemester.tanggal_mulai} s.d. ${currentSemester.tanggal_selesai})`,
+          ...(fileAttachment ? { fileAttachment } : {}),
         },
       });
       setAiDrafts(res.events.map((ev) => ({ ...ev, selected: true })));
+      if (res.summary) setAiSummary(res.summary);
       if (res.events.length === 0) {
         setError(
-          'AI Gemini belum menemukan tanggal agenda yang jelas di dalam teks. Pastikan teks memuat tanggal/bulan/tahun kegiatan (contoh: 13–15 Juli 2026 MPLS).'
+          'AI Gemini belum menemukan tanggal agenda yang jelas. Pastikan file atau teks memuat bulan/tahun kegiatan secara jelas.'
         );
       } else {
+        const modeNote = res.usedMultimodal ? ' (mode baca visual langsung)' : '';
         setMessage(
-          `AI Gemini menemukan ${res.events.length} agenda. Silakan periksa daftar hasil analisis sebelum disimpan.`
+          `AI Gemini menemukan ${res.events.length} agenda${modeNote}. Silakan periksa daftar hasil analisis sebelum disimpan.`
         );
       }
     } catch (err) {
@@ -325,9 +351,27 @@ export function KalenderPage({
               />
             </label>
             <span className="text-xs text-slate-600">
-              Mendukung PDF, gambar PNG/JPG (OCR), Excel, XML, CSV, JSON, atau tempel teks langsung di bawah.
+              File PDF/PNG/JPG (≤ 8 MB) dibaca langsung secara visual bersama teks agar tabel warna &amp; legenda tidak terlewat.
             </span>
           </div>
+
+          {fileAttachment ? (
+            <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-teal-200 bg-white px-3.5 py-2 text-xs text-teal-900">
+              <span>
+                Mode baca visual aktif: <strong>{fileAttachment.fileName}</strong> akan dikirim langsung ke AI Gemini.
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setFileAttachment(null);
+                  setFileName('');
+                }}
+                className="font-semibold text-rose-700 hover:underline"
+              >
+                Lepas file
+              </button>
+            </div>
+          ) : null}
 
           <textarea
             rows={5}
@@ -371,6 +415,11 @@ export function KalenderPage({
 
           {aiDrafts.length > 0 ? (
             <div className="mt-5 rounded-xl border border-teal-200 bg-white p-4">
+              {aiSummary ? (
+                <p className="mb-3 rounded-lg bg-teal-50/80 px-3 py-2 text-xs leading-relaxed text-teal-900">
+                  <strong>Catatan AI:</strong> {aiSummary}
+                </p>
+              ) : null}
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-xs font-bold text-slate-900">
                   Hasil Analisis AI (centang yang ingin disimpan)
