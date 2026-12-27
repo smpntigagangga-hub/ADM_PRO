@@ -37,7 +37,7 @@ import type { ModuleId } from './types/navigation';
 const DEFAULT_AI_STATUS: AiStatus = {
   configured: false,
   provider: 'Gemini',
-  model: 'gemini-helium',
+  model: 'gemini-4-hydrogen',
 };
 
 export function App() {

@@ -1,7 +1,7 @@
 import { GoogleGenAI } from '@google/genai';
 import type { AiStatus, KalenderKategori } from '../src/types/domain.ts';
 
-export const GEMINI_MODEL = 'gemini-helium';
+export const GEMINI_MODEL = 'gemini-4-hydrogen';
 
 function getGeminiApiKey(): string {
   return (process.env.GEMINI_API_KEY ?? '')
