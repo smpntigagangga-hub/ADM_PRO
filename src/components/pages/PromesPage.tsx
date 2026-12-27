@@ -12,6 +12,7 @@ import {
   type WorkspaceSnapshot,
 } from '../../types/domain';
 import { PrintHeaderF4, PrintSignatureF4 } from '../common/PrintShellF4';
+import { QuickAddMapel } from '../common/QuickAddMapel';
 
 interface PromesPageProps {
   readonly currentUser: PublicUser;
@@ -176,15 +177,23 @@ export function PromesPage({
               Minggu tidak efektif otomatis dikunci agar tidak salah ditempati jam belajar.
             </p>
           </div>
-          <button
-            type="button"
-            disabled={isAutoFilling || orderedAtps.length === 0 || effectiveWeeksCount === 0}
-            onClick={() => void handleAutoFill()}
-            className="inline-flex items-center justify-center gap-2 rounded-xl bg-sky-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-sky-700 disabled:opacity-50 whitespace-nowrap"
-          >
-            <Wand2 className="h-4 w-4" />
-            <span>{isAutoFilling ? 'Menyusun...' : 'Susun Otomatis'}</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <QuickAddMapel
+              onCreated={async (mpl) => {
+                await onRefreshWorkspace();
+                setMapelId(mpl.id);
+              }}
+            />
+            <button
+              type="button"
+              disabled={isAutoFilling || orderedAtps.length === 0 || effectiveWeeksCount === 0}
+              onClick={() => void handleAutoFill()}
+              className="inline-flex items-center justify-center gap-2 rounded-xl bg-sky-600 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-700 disabled:opacity-50 whitespace-nowrap"
+            >
+              <Wand2 className="h-4 w-4" />
+              <span>{isAutoFilling ? 'Menyusun...' : 'Susun Otomatis'}</span>
+            </button>
+          </div>
         </div>
 
         {/* Filter & Pengaturan JP/Minggu */}

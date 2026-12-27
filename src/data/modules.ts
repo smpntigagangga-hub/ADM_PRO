@@ -33,7 +33,7 @@ export const APP_MODULES: readonly AppModule[] = [
     accent: 'teal',
     icon: CalendarDays,
     description:
-      'Unggah kalender Dinas Pendidikan untuk dianalisis AI DeepSeek atau kelola event libur & asesmen secara manual.',
+      'Unggah kalender Dinas Pendidikan (PDF, PNG, JPG, Excel, XML, TXT) untuk dianalisis AI DeepSeek.',
   },
   {
     id: 'minggu-efektif',
@@ -88,7 +88,7 @@ export const APP_MODULES: readonly AppModule[] = [
     accent: 'amber',
     icon: TableProperties,
     description:
-      'Penataan jadwal mengajar harian dan mingguan per kelas dalam format rapi siap cetak F4.',
+      'Impor jadwal dari aSc Timetables (XML/Excel), CSV, JSON, PDF, PNG/JPG, atau input manual siap cetak F4.',
   },
   {
     id: 'ai-assistant',

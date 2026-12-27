@@ -15,6 +15,11 @@ import {
 import { isValidIsoDate } from './server/calendarUtils.ts';
 import { callDeepSeek, getAiStatus, sanitizeParsedCalendarEvents } from './server/deepseek.ts';
 import {
+  extractTextFromUploadedFile,
+  normalizeImportedHari,
+  parseScheduleFile,
+} from './server/fileParser.ts';
+import {
   buildWorkspaceSnapshot,
   generateId,
   getDb,
@@ -151,7 +156,7 @@ async function startServer() {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
-  app.use(express.json({ limit: '2mb' }));
+  app.use(express.json({ limit: '15mb' }));
 
   // Header keamanan dasar tanpa merusak embedding iframe preview
   app.use((_req, res, next) => {
@@ -469,7 +474,7 @@ async function startServer() {
     res.json({ ok: true });
   });
 
-  app.post('/api/master/mata-pelajaran', requireAdmin, (req, res) => {
+  app.post('/api/master/mata-pelajaran', requireApproved, (req, res) => {
     const kode = cleanText(req.body?.kode, 20).toUpperCase();
     const nama = cleanText(req.body?.nama, 100);
     if (!kode || !nama) {
@@ -477,6 +482,15 @@ async function startServer() {
       return;
     }
     const db = getDb();
+    const duplicate = db.mata_pelajaran.find(
+      (m) => m.kode.toUpperCase() === kode || m.nama.toLowerCase() === nama.toLowerCase()
+    );
+    if (duplicate) {
+      res.status(409).json({
+        error: `Mata pelajaran "${duplicate.kode} — ${duplicate.nama}" sudah ada.`,
+      });
+      return;
+    }
     const record = { id: generateId('mpl'), kode, nama };
     db.mata_pelajaran.push(record);
     saveDb(db);
@@ -1154,6 +1168,183 @@ async function startServer() {
     db.jadwal_mengajar = db.jadwal_mengajar.filter((j) => j.id !== id);
     saveDb(db);
     res.json({ ok: true });
+  });
+
+  // --- EKSTRAKSI FILE (PDF, PNG, JPG, Excel, XML, CSV, JSON, TXT) ---
+  app.post('/api/files/extract-text', requireApproved, async (req, res) => {
+    const fileName = cleanText(req.body?.fileName, 180);
+    const mimeType = cleanText(req.body?.mimeType, 100);
+    const dataBase64 = typeof req.body?.dataBase64 === 'string' ? req.body.dataBase64 : '';
+
+    if (!fileName || !dataBase64) {
+      res.status(400).json({ error: 'Nama file dan isi file wajib disertakan.' });
+      return;
+    }
+
+    try {
+      const result = await extractTextFromUploadedFile(fileName, dataBase64, mimeType);
+      res.json(result);
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'Gagal membaca file.';
+      res.status(400).json({ error: msg });
+    }
+  });
+
+  app.post('/api/jadwal/parse-file', requireApproved, async (req, res) => {
+    const fileName = cleanText(req.body?.fileName, 180);
+    const mimeType = cleanText(req.body?.mimeType, 100);
+    const dataBase64 = typeof req.body?.dataBase64 === 'string' ? req.body.dataBase64 : '';
+
+    if (!fileName || !dataBase64) {
+      res.status(400).json({ error: 'Nama file dan isi file wajib disertakan.' });
+      return;
+    }
+
+    try {
+      const result = await parseScheduleFile(fileName, dataBase64, mimeType);
+      res.json(result);
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'Gagal mengurai file jadwal.';
+      res.status(400).json({ error: msg });
+    }
+  });
+
+  app.post('/api/jadwal/bulk', requireApproved, (req: AuthenticatedRequest, res) => {
+    const semesterId = cleanText(req.body?.semester_id, 60);
+    const rowsRaw = req.body?.rows;
+    const autoCreateMaster = req.body?.auto_create_master !== false;
+
+    const db = getDb();
+    if (!semesterId || !db.semester.some((s) => s.id === semesterId)) {
+      res.status(400).json({ error: 'Semester aktif belum dipilih atau tidak ditemukan.' });
+      return;
+    }
+    if (!Array.isArray(rowsRaw) || rowsRaw.length === 0) {
+      res.status(400).json({ error: 'Tidak ada baris jadwal yang dipilih.' });
+      return;
+    }
+
+    let addedJadwal = 0;
+    let createdMapel = 0;
+    let createdKelas = 0;
+
+    for (const raw of rowsRaw.slice(0, 500)) {
+      if (!raw || typeof raw !== 'object') continue;
+      const obj = raw as Record<string, unknown>;
+      const hariRaw = cleanText(obj.hari, 20);
+      const hari = normalizeImportedHari(hariRaw);
+      if (!VALID_HARI.has(hari)) continue;
+
+      const mapelNama = cleanText(obj.mapel_nama, 100);
+      const mapelKodeRaw = cleanText(obj.mapel_kode, 20).toUpperCase();
+      const kelasNama = cleanText(obj.kelas_nama, 80) || 'Umum';
+      const jamKe = cleanText(obj.jam_ke, 20) || '1';
+      const waktuMulai = cleanText(obj.waktu_mulai, 10);
+      const waktuSelesai = cleanText(obj.waktu_selesai, 10);
+      const ruang = cleanText(obj.ruang, 60);
+
+      if (!mapelNama) continue;
+
+      // Cari atau buat mata pelajaran secara otomatis
+      let mapel = db.mata_pelajaran.find(
+        (m) =>
+          m.nama.toLowerCase() === mapelNama.toLowerCase() ||
+          (mapelKodeRaw.length > 0 && m.kode.toUpperCase() === mapelKodeRaw)
+      );
+      if (!mapel && autoCreateMaster) {
+        const kode =
+          mapelKodeRaw ||
+          mapelNama
+            .split(/\s+/)
+            .map((w) => w[0] ?? '')
+            .join('')
+            .replace(/[^a-zA-Z0-9]/g, '')
+            .toUpperCase()
+            .slice(0, 8) ||
+          'MPL';
+        mapel = { id: generateId('mpl'), kode, nama: mapelNama };
+        db.mata_pelajaran.push(mapel);
+        createdMapel += 1;
+      }
+
+      // Cari atau buat kelas_fase secara otomatis
+      let kelas = db.kelas_fase.find(
+        (k) => k.nama_kelas.toLowerCase() === kelasNama.toLowerCase()
+      );
+      if (!kelas && autoCreateMaster) {
+        const numMatch = kelasNama.match(/\b(\d{1,2})\b/);
+        const tingkat = numMatch ? Math.max(1, Math.min(12, Number.parseInt(numMatch[1] ?? '7', 10))) : 7;
+        const fase: FaseKurikulum =
+          tingkat <= 2 ? 'A' : tingkat <= 4 ? 'B' : tingkat <= 6 ? 'C' : tingkat <= 9 ? 'D' : tingkat === 10 ? 'E' : 'F';
+        kelas = { id: generateId('kls'), fase, tingkat, nama_kelas: kelasNama };
+        db.kelas_fase.push(kelas);
+        createdKelas += 1;
+      }
+
+      db.jadwal_mengajar.push({
+        id: generateId('jdw'),
+        owner_id: req.currentUser!.id,
+        semester_id: semesterId,
+        mapel_id: mapel?.id ?? '',
+        kelas_fase_id: kelas?.id ?? '',
+        hari,
+        jam_ke: jamKe,
+        waktu_mulai: waktuMulai,
+        waktu_selesai: waktuSelesai,
+        ruang,
+      });
+      addedJadwal += 1;
+    }
+
+    saveDb(db);
+    res.status(201).json({ addedJadwal, createdMapel, createdKelas });
+  });
+
+  app.post('/api/ai/analyze-schedule', requireApproved, async (req, res) => {
+    const text = cleanText(req.body?.text, 30000);
+    if (text.length < 15) {
+      res.status(400).json({ error: 'Isi teks jadwal minimal 15 karakter.' });
+      return;
+    }
+
+    try {
+      const rawJson = await callDeepSeek(
+        [
+          {
+            role: 'system',
+            content:
+              'Anda adalah analis jadwal pelajaran sekolah Indonesia (termasuk format aSc Timetables, Excel, PDF, atau hasil OCR gambar). Ekstrak jadwal mengajar ke JSON valid: {"rows":[{"hari":"Senin|Selasa|Rabu|Kamis|Jumat|Sabtu","jam_ke":"1","waktu_mulai":"07:30","waktu_selesai":"08:10","mapel_nama":"...","mapel_kode":"...","kelas_nama":"...","guru_nama":"...","ruang":"..."}]}. Hanya kembalikan JSON.',
+          },
+          { role: 'user', content: `Data jadwal:\n${text}` },
+        ],
+        { jsonMode: true, temperature: 0.1 }
+      );
+      const parsed = JSON.parse(rawJson) as { rows?: unknown };
+      const rows = Array.isArray(parsed.rows)
+        ? parsed.rows
+            .filter((x): x is Record<string, unknown> => Boolean(x && typeof x === 'object'))
+            .slice(0, 300)
+            .map((x) => {
+              const mapelNama = cleanText(x.mapel_nama, 100);
+              return {
+                hari: normalizeImportedHari(cleanText(x.hari, 20)),
+                jam_ke: cleanText(x.jam_ke, 20) || '1',
+                waktu_mulai: cleanText(x.waktu_mulai, 10),
+                waktu_selesai: cleanText(x.waktu_selesai, 10),
+                mapel_nama: mapelNama,
+                mapel_kode: cleanText(x.mapel_kode, 20).toUpperCase(),
+                kelas_nama: cleanText(x.kelas_nama, 80) || 'Umum',
+                guru_nama: cleanText(x.guru_nama, 120),
+                ruang: cleanText(x.ruang, 60),
+              };
+            })
+            .filter((x) => x.mapel_nama.length > 0)
+        : [];
+      res.json({ rows });
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'Gagal menganalisis jadwal.';
+      res.status(getAiStatus().configured ? 502 : 503).json({ error: msg });
+    }
   });
 
   // --- AI DEEPSEEK SERVER PROXY ---

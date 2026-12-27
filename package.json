@@ -15,11 +15,15 @@
     "@types/express": "^5.0.6",
     "@types/node": "^26.6.12",
     "express": "^5.3.0",
+    "fast-xml-parser": "^5.12.2",
     "firebase": "^13.5.1",
     "lucide-react": "^0.475.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "tsx": "^4.23.16"
+    "tesseract.js": "^7.0.0",
+    "tsx": "^4.23.16",
+    "unpdf": "^3.1.0",
+    "xlsx": "^0.18.5"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",

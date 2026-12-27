@@ -1,8 +1,9 @@
 import { useState, type FormEvent } from 'react';
-import { AlertCircle, CheckCircle2, Save } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Save, Trash2 } from 'lucide-react';
 import { apiRequest, ApiError } from '../../lib/api';
 import type { AiStatus, PublicUser, WorkspaceSnapshot } from '../../types/domain';
 import { PrintHeaderF4, PrintSignatureF4 } from '../common/PrintShellF4';
+import { QuickAddMapel } from '../common/QuickAddMapel';
 
 interface PengaturanPageProps {
   readonly currentUser: PublicUser;
@@ -202,6 +203,70 @@ export function PengaturanPage({
               </p>
             </div>
           </div>
+        </div>
+
+        {/* Bagian Daftar & Tambah Mata Pelajaran (mudah diakses guru & admin) */}
+        <div className="mt-6 rounded-xl border border-slate-200 p-5">
+          <div className="no-print flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-bold text-slate-900">
+                Daftar Mata Pelajaran ({workspace.mata_pelajaran.length})
+              </h2>
+              <p className="mt-0.5 text-xs text-slate-600">
+                Guru dan Admin dapat menambahkan mata pelajaran baru untuk digunakan pada
+                CP–TP–ATP, Promes, RPM, dan Jadwal Pembelajaran.
+              </p>
+            </div>
+            <QuickAddMapel
+              onCreated={async () => {
+                await onRefreshWorkspace();
+              }}
+            />
+          </div>
+
+          {workspace.mata_pelajaran.length === 0 ? (
+            <p className="mt-4 text-xs text-slate-500">
+              Belum ada mata pelajaran. Klik tombol <strong>+ Tambah Mapel</strong> di atas.
+            </p>
+          ) : (
+            <div className="mt-4 overflow-x-auto">
+              <table className="print-table w-full border-collapse text-left text-xs">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50 font-semibold text-slate-700">
+                    <th className="px-3 py-2">No</th>
+                    <th className="px-3 py-2">Kode</th>
+                    <th className="px-3 py-2">Nama Mata Pelajaran</th>
+                    {isAdmin ? <th className="no-print px-3 py-2 text-right">Hapus</th> : null}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {workspace.mata_pelajaran.map((m, idx) => (
+                    <tr key={m.id}>
+                      <td className="px-3 py-2 tabular-nums">{idx + 1}</td>
+                      <td className="px-3 py-2 font-bold text-slate-900">{m.kode}</td>
+                      <td className="px-3 py-2 text-slate-700">{m.nama}</td>
+                      {isAdmin ? (
+                        <td className="no-print px-3 py-2 text-right">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void apiRequest(`/api/master/mata-pelajaran/${m.id}`, {
+                                method: 'DELETE',
+                              }).then(onRefreshWorkspace)
+                            }
+                            className="text-rose-600 hover:text-rose-800"
+                            aria-label={`Hapus ${m.nama}`}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </td>
+                      ) : null}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
       </section>
 

@@ -8,6 +8,7 @@ import type {
   WorkspaceSnapshot,
 } from '../../types/domain';
 import { PrintHeaderF4, PrintSignatureF4 } from '../common/PrintShellF4';
+import { QuickAddMapel } from '../common/QuickAddMapel';
 
 interface CpTpAtpPageProps {
   readonly currentUser: PublicUser;
@@ -239,9 +240,17 @@ export function CpTpAtpPage({
 
         {/* Langkah 1: Input Elemen + CP + Materi Esensial */}
         <form onSubmit={handleAddCp} className="rounded-xl border border-slate-200 p-5">
-          <h2 className="text-sm font-bold text-indigo-800">
-            Langkah 1 — Input Elemen, CP, dan Materi Esensial
-          </h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-sm font-bold text-indigo-800">
+              Langkah 1 — Input Elemen, CP, dan Materi Esensial
+            </h2>
+            <QuickAddMapel
+              onCreated={async (mpl) => {
+                await onRefreshWorkspace();
+                setMapelId(mpl.id);
+              }}
+            />
+          </div>
           <div className="mt-3 grid gap-3 sm:grid-cols-3">
             <select
               required

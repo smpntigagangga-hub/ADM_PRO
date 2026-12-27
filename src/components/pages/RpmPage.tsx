@@ -3,6 +3,7 @@ import { AlertCircle, Bot, CheckCircle2, Plus, Trash2 } from 'lucide-react';
 import { apiRequest, ApiError } from '../../lib/api';
 import type { AiStatus, PublicUser, WorkspaceSnapshot } from '../../types/domain';
 import { PrintHeaderF4, PrintSignatureF4 } from '../common/PrintShellF4';
+import { QuickAddMapel } from '../common/QuickAddMapel';
 
 interface RpmPageProps {
   readonly currentUser: PublicUser;
@@ -157,7 +158,17 @@ export function RpmPage({
           </div>
         ) : null}
 
-        <form onSubmit={handleSaveRpm} className="mt-5 space-y-3">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+          <span className="text-xs font-semibold text-slate-600">Formulir RPM</span>
+          <QuickAddMapel
+            onCreated={async (mpl) => {
+              await onRefreshWorkspace();
+              setMapelId(mpl.id);
+            }}
+          />
+        </div>
+
+        <form onSubmit={handleSaveRpm} className="mt-3 space-y-3">
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <select
               value={mapelId}

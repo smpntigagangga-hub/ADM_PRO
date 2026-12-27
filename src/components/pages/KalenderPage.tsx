@@ -8,6 +8,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { apiRequest, ApiError } from '../../lib/api';
+import { readFileAsBase64 } from '../../lib/fileUpload';
 import {
   KATEGORI_KALENDER_LABELS,
   type AiStatus,
@@ -42,6 +43,7 @@ export function KalenderPage({
   const [selectedSemId, setSelectedSemId] = useState('');
   const [kaldikText, setKaldikText] = useState('');
   const [fileName, setFileName] = useState('');
+  const [isReadingFile, setIsReadingFile] = useState(false);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [aiDrafts, setAiDrafts] = useState<AiEventDraft[]>([]);
   const [message, setMessage] = useState<string | null>(null);
@@ -73,16 +75,39 @@ export function KalenderPage({
     const file = e.target.files?.[0];
     if (!file) return;
     setError(null);
+    setMessage(null);
     setFileName(file.name);
+    setIsReadingFile(true);
 
-    const ext = file.name.toLowerCase().split('.').pop() ?? '';
-    if (ext === 'txt' || ext === 'csv' || ext === 'json' || ext === 'md') {
-      const content = await file.text();
-      setKaldikText(content.slice(0, 25000));
-    } else {
+    try {
+      const payload = await readFileAsBase64(file);
+      const res = await apiRequest<{
+        format: string;
+        text: string;
+        warning: string | null;
+      }>('/api/files/extract-text', {
+        method: 'POST',
+        body: payload,
+      });
+      setKaldikText(res.text);
+      if (res.warning) {
+        setError(res.warning);
+      } else {
+        setMessage(
+          `File ${res.format} "${file.name}" berhasil dibaca. Periksa teks di bawah lalu klik "Analisis Kalender dengan DeepSeek".`
+        );
+      }
+    } catch (err) {
       setError(
-        'File PDF/gambar belum bisa diekstrak otomatis di server teks. Silakan salin teks dari dokumen PDF Kalender Pendidikan Dinas Pendidikan lalu tempelkan pada kotak di bawah agar dianalisis AI DeepSeek.'
+        err instanceof ApiError
+          ? err.message
+          : err instanceof Error
+            ? err.message
+            : 'Gagal membaca file Kalender Pendidikan.'
       );
+    } finally {
+      setIsReadingFile(false);
+      e.target.value = '';
     }
   };
 
@@ -253,16 +278,21 @@ export function KalenderPage({
           <div className="mt-4 flex flex-wrap items-center gap-3">
             <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-teal-300 bg-white px-4 py-2 text-xs font-semibold text-teal-800 hover:bg-teal-50">
               <Upload className="h-4 w-4" aria-hidden="true" />
-              <span>{fileName || 'Unggah File (.txt / .csv / .json)'}</span>
+              <span>
+                {isReadingFile
+                  ? 'Membaca file...'
+                  : fileName || 'Unggah File (PDF / PNG / JPG / Excel / XML / TXT)'}
+              </span>
               <input
                 type="file"
-                accept=".txt,.csv,.json,.md,.pdf"
+                disabled={isReadingFile}
+                accept=".pdf,.png,.jpg,.jpeg,.webp,.xlsx,.xls,.ods,.xml,.csv,.json,.txt,.md"
                 onChange={(e) => void handleFileUpload(e)}
                 className="sr-only"
               />
             </label>
             <span className="text-xs text-slate-600">
-              atau tempelkan teks salinan Kalender Pendidikan Dinas Pendidikan di bawah.
+              Mendukung PDF, gambar PNG/JPG (OCR), Excel, XML, CSV, JSON, atau tempel teks langsung di bawah.
             </span>
           </div>
 
