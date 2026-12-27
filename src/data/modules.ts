@@ -33,7 +33,7 @@ export const APP_MODULES: readonly AppModule[] = [
     accent: 'teal',
     icon: CalendarDays,
     description:
-      'Unggah kalender Dinas Pendidikan (PDF, PNG, JPG, Excel, XML, TXT) untuk dianalisis AI DeepSeek.',
+      'Unggah kalender Dinas Pendidikan (PDF, PNG, JPG, Excel, XML, TXT) untuk dianalisis AI Gemini.',
   },
   {
     id: 'minggu-efektif',
@@ -55,7 +55,7 @@ export const APP_MODULES: readonly AppModule[] = [
     accent: 'indigo',
     icon: GitBranch,
     description:
-      'Input Elemen, CP, Materi Esensial, dan TP, lalu susun urutan ATP otomatis bersama AI DeepSeek.',
+      'Input Elemen, CP, Materi Esensial, dan TP, lalu susun urutan ATP otomatis bersama AI Gemini.',
   },
   {
     id: 'promes',
@@ -77,7 +77,7 @@ export const APP_MODULES: readonly AppModule[] = [
     accent: 'violet',
     icon: FileSpreadsheet,
     description:
-      'Penyusunan Rencana Pembelajaran Mendalam (RPM) manual maupun berbantuan AI DeepSeek, siap cetak F4.',
+      'Penyusunan Rencana Pembelajaran Mendalam (RPM) manual maupun berbantuan AI Gemini, siap cetak F4.',
   },
   {
     id: 'jadwal-pembelajaran',
@@ -99,7 +99,7 @@ export const APP_MODULES: readonly AppModule[] = [
     accent: 'rose',
     icon: Bot,
     description:
-      'Ruang konsultasi kurikulum dan penyusunan perangkat ajar menggunakan DeepSeek di sisi server.',
+      'Ruang konsultasi kurikulum dan penyusunan perangkat ajar menggunakan AI Gemini di sisi server.',
   },
   {
     id: 'admin-panel',
@@ -122,7 +122,7 @@ export const APP_MODULES: readonly AppModule[] = [
     accent: 'orange',
     icon: Settings,
     description:
-      'Identitas sekolah untuk kop cetak F4, informasi akun, dan status integrasi AI DeepSeek.',
+      'Identitas sekolah untuk kop cetak F4, informasi akun, dan status integrasi AI Gemini.',
   },
 ];
 

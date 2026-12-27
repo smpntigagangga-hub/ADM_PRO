@@ -199,9 +199,23 @@ export function AuthPage({
         password
       );
       const fbUser = cred.user;
+      const isBootstrappedAdmin =
+        fbUser.emailVerified &&
+        (fbUser.email ?? '').toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase();
+      if (isBootstrappedAdmin) {
+        const adminProfile = await ensureBootstrappedAdminProfile(fbUser);
+        onUserReady(adminProfile);
+        return;
+      }
       const existing = await getUserProfile(fbUser.uid);
       if (existing) {
         onUserReady(existing);
+        return;
+      }
+      if ((fbUser.email ?? '').toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase()) {
+        setErrorMessage(
+          'Email Admin belum terverifikasi. Silakan gunakan tombol "Masuk dengan Google (Admin)" untuk masuk sebagai Admin.'
+        );
         return;
       }
       const created = await createTeacherProfile(fbUser, {

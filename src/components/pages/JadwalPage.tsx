@@ -182,7 +182,7 @@ export function JadwalPage({
       setTeacherOptions(teachers);
       setClassOptions(classes);
       setMessage(
-        `AI DeepSeek berhasil mengekstrak ${res.rows.length} baris jadwal. Periksa lalu klik Impor Jadwal Terpilih.`
+        `AI Gemini berhasil mengekstrak ${res.rows.length} baris jadwal. Periksa lalu klik Impor Jadwal Terpilih.`
       );
     } catch (err) {
       setError(
@@ -429,7 +429,7 @@ export function JadwalPage({
               >
                 <Bot className="h-4 w-4" aria-hidden="true" />
                 <span>
-                  {isAnalyzingAi ? 'Menganalisis...' : 'Analisis Jadwal dengan DeepSeek'}
+                  {isAnalyzingAi ? 'Menganalisis...' : 'Analisis Jadwal dengan AI Gemini'}
                 </span>
               </button>
             ) : null}

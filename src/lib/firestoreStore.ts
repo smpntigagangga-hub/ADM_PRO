@@ -3,6 +3,7 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocFromServer,
   getDocs,
   limit,
   query,
@@ -292,41 +293,87 @@ export async function getUserProfile(uid: string): Promise<PublicUser | null> {
   }
 }
 
-export async function ensureBootstrappedAdminProfile(
+const inFlightAdminBootstrap = new Map<string, Promise<PublicUser>>();
+
+function isPermissionDeniedError(error: unknown): boolean {
+  if (error && typeof error === 'object' && 'code' in error) {
+    return String((error as { code?: unknown }).code) === 'permission-denied';
+  }
+  const msg = error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
+  return msg.includes('permission') || msg.includes('insufficient');
+}
+
+async function runBootstrappedAdminEnsure(
   fbUser: FirebaseUser
 ): Promise<PublicUser> {
-  const isBootstrapped =
-    fbUser.emailVerified &&
-    (fbUser.email ?? '').toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase();
-  if (!isBootstrapped) {
+  // Pastikan token JWT terbaru (termasuk klaim email_verified & email) dikirim ke Firestore
+  const tokenResult = await fbUser.getIdTokenResult(true);
+  const tokenEmail =
+    typeof tokenResult.claims.email === 'string' && tokenResult.claims.email.length > 0
+      ? tokenResult.claims.email
+      : (fbUser.email ?? '');
+  const tokenEmailVerified = tokenResult.claims.email_verified === true;
+
+  const isBootstrappedEmail =
+    tokenEmail.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase();
+  if (!isBootstrappedEmail) {
     throw new Error('Akun ini bukan email Admin utama.');
   }
-  const uid = fbUser.uid;
-  const email = fbUser.email ?? BOOTSTRAPPED_ADMIN_EMAIL;
-  const nowIso = new Date().toISOString();
+  if (!tokenEmailVerified) {
+    throw new Error(
+      'Email Admin belum terverifikasi di token sesi. Silakan keluar lalu masuk kembali menggunakan tombol "Masuk dengan Google (Admin)".'
+    );
+  }
 
-  // Pastikan dokumen /admins/{uid} tersedia
+  const uid = fbUser.uid;
+  const email = tokenEmail;
+  const nowIso = new Date().toISOString();
+  const adminPath = `admins/${uid}`;
+  const adminRef = doc(db, 'admins', uid);
+
+  // 1. Cek apakah dokumen /admins/{uid} sudah ada
+  let adminExists = false;
   try {
-    const adminRef = doc(db, 'admins', uid);
     const adminSnap = await getDoc(adminRef);
-    if (!adminSnap.exists()) {
+    adminExists = adminSnap.exists();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, adminPath);
+  }
+
+  // 2. Jika belum ada, buat dokumen /admins/{uid} (hindari overwrite agar tidak terkena aturan update createdAt)
+  if (!adminExists) {
+    try {
       await setDoc(adminRef, {
         uid,
         email,
         createdAt: serverTimestamp(),
       });
+    } catch (error) {
+      // Tangani race lintas tab/sesi: bila dokumen ternyata sudah ada di server, lanjutkan dengan aman
+      if (isPermissionDeniedError(error)) {
+        try {
+          const verifySnap = await getDocFromServer(adminRef);
+          if (verifySnap.exists()) {
+            adminExists = true;
+          }
+        } catch {
+          // Jatuh ke handler error di bawah
+        }
+      }
+      if (!adminExists) {
+        handleFirestoreError(error, OperationType.CREATE, adminPath);
+      }
     }
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, `admins/${uid}`);
   }
 
-  // Pastikan dokumen /users/{uid} tersedia sebagai admin approved
+  // 3. Pastikan dokumen /users/{uid} tersedia sebagai admin approved
   const existing = await getUserProfile(uid);
   if (existing) {
     return existing;
   }
 
   const userPath = `users/${uid}`;
+  const userRef = doc(db, 'users', uid);
   const payload = {
     id: uid,
     name: clip(fbUser.displayName || 'Administrator ADM_PRO', 100),
@@ -344,11 +391,35 @@ export async function ensureBootstrappedAdminProfile(
   };
 
   try {
-    await setDoc(doc(db, 'users', uid), payload);
+    await setDoc(userRef, payload);
     return mapUserDoc(uid, payload);
   } catch (error) {
+    if (isPermissionDeniedError(error)) {
+      try {
+        const verifyUser = await getDocFromServer(userRef);
+        if (verifyUser.exists()) {
+          return mapUserDoc(verifyUser.id, verifyUser.data() as Record<string, unknown>);
+        }
+      } catch {
+        // Jatuh ke handler error di bawah
+      }
+    }
     handleFirestoreError(error, OperationType.CREATE, userPath);
   }
+}
+
+export async function ensureBootstrappedAdminProfile(
+  fbUser: FirebaseUser
+): Promise<PublicUser> {
+  const existingPromise = inFlightAdminBootstrap.get(fbUser.uid);
+  if (existingPromise) {
+    return existingPromise;
+  }
+  const promise = runBootstrappedAdminEnsure(fbUser).finally(() => {
+    inFlightAdminBootstrap.delete(fbUser.uid);
+  });
+  inFlightAdminBootstrap.set(fbUser.uid, promise);
+  return promise;
 }
 
 export async function createTeacherProfile(

@@ -45,7 +45,7 @@ export function AiAssistantPage({
       });
       setMessages((prev) => [...prev, { role: 'assistant', text: res.reply }]);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Gagal menghubungi AI DeepSeek.');
+      setError(err instanceof ApiError ? err.message : 'Gagal menghubungi AI Gemini.');
     } finally {
       setIsSending(false);
     }
@@ -59,7 +59,7 @@ export function AiAssistantPage({
   return (
     <div className="space-y-6">
       <PrintHeaderF4
-        title="Catatan Konsultasi AI Teaching Assistant (DeepSeek)"
+        title="Catatan Konsultasi AI Teaching Assistant (Gemini)"
         schoolProfile={workspace.school_profile}
       />
 
@@ -74,7 +74,7 @@ export function AiAssistantPage({
                 AI Teaching Assistant
               </h1>
               <p className="text-xs text-slate-600">
-                Didukung AI DeepSeek melalui proxy server aman (API key tidak pernah dikirim ke browser).
+                Didukung AI Gemini ({aiStatus.model}) di sisi server.
               </p>
             </div>
           </div>
@@ -83,15 +83,14 @@ export function AiAssistantPage({
               aiStatus.configured ? 'text-emerald-700' : 'text-amber-700'
             }`}
           >
-            {aiStatus.configured ? `Aktif · ${aiStatus.model}` : 'DEEPSEEK_API_KEY belum diset'}
+            {aiStatus.configured ? `Aktif · ${aiStatus.model}` : 'Belum aktif di server'}
           </span>
         </div>
 
         {!aiStatus.configured ? (
           <div className="no-print mt-4 rounded-xl bg-amber-50 px-4 py-3 text-xs leading-relaxed text-amber-900">
-            Agar asisten DeepSeek dapat menjawab, tambahkan variabel{' '}
-            <code className="font-mono font-bold">DEEPSEEK_API_KEY</code> pada file{' '}
-            <code className="font-mono">.env</code> atau pengaturan Secrets di server.
+            Layanan AI Gemini belum aktif di server. Periksa pengaturan kunci API pada
+            panel <strong>Settings &gt; Secrets</strong>.
           </div>
         ) : null}
 
@@ -132,7 +131,7 @@ export function AiAssistantPage({
                 }`}
               >
                 <p className="mb-1 text-[11px] font-semibold opacity-75">
-                  {m.role === 'user' ? currentUser.name : 'AI DeepSeek'}
+                  {m.role === 'user' ? currentUser.name : 'AI Gemini'}
                 </p>
                 {m.text}
               </div>

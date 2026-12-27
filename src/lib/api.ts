@@ -1,7 +1,7 @@
 import { auth } from './firebase';
 
 /**
- * Utilitas pemanggilan API server Express ADM_PRO (khusus pemrosesan file & AI DeepSeek).
+ * Utilitas pemanggilan API server Express ADM_PRO (khusus pemrosesan file & AI Gemini).
  * Menggunakan Firebase ID Token langsung dari sesi Firebase Auth aktif.
  */
 

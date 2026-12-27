@@ -190,7 +190,7 @@ export function PengaturanPage({
 
             <div className="rounded-xl border border-slate-200 p-5 text-xs">
               <h2 className="text-sm font-bold text-slate-900">
-                Status Integrasi AI DeepSeek
+                Status Integrasi AI Gemini
               </h2>
               <p className="mt-2 leading-relaxed text-slate-600">
                 Penyedia: <strong>{aiStatus.provider}</strong> · Model:{' '}
@@ -198,12 +198,12 @@ export function PengaturanPage({
                 <strong
                   className={aiStatus.configured ? 'text-emerald-700' : 'text-amber-700'}
                 >
-                  {aiStatus.configured ? 'Terhubung' : 'Belum dikonfigurasi'}
+                  {aiStatus.configured ? 'Terhubung' : 'Belum aktif di server'}
                 </strong>
               </p>
               <p className="mt-2 text-slate-500">
-                Kunci API DeepSeek hanya dibaca oleh server dari variabel lingkungan{' '}
-                <code className="font-mono">DEEPSEEK_API_KEY</code> agar tetap aman.
+                Layanan AI berjalan di sisi server menggunakan kunci dari panel{' '}
+                <strong>Settings &gt; Secrets</strong> sehingga aman dan mendukung kuota gratis.
               </p>
             </div>
           </div>

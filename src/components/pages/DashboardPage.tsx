@@ -81,7 +81,7 @@ export function DashboardPage({
             </p>
           </div>
           <div>
-            <p className="text-xs font-medium text-slate-500">Layanan AI DeepSeek</p>
+            <p className="text-xs font-medium text-slate-500">Layanan AI Gemini</p>
             <p
               className={`mt-1 text-xl font-bold ${
                 aiStatus.configured ? 'text-teal-700' : 'text-amber-700'
@@ -90,7 +90,7 @@ export function DashboardPage({
               {aiStatus.configured ? 'Siap' : 'Belum diatur'}
             </p>
             <p className="mt-0.5 text-xs text-slate-500">
-              {aiStatus.configured ? aiStatus.model : 'Set DEEPSEEK_API_KEY di server'}
+              {aiStatus.configured ? aiStatus.model : 'Periksa Secrets server'}
             </p>
           </div>
         </div>

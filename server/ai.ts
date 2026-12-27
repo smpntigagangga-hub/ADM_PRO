@@ -1,0 +1,334 @@
+import { GoogleGenAI } from '@google/genai';
+import type { AiStatus, KalenderKategori } from '../src/types/domain.ts';
+
+export const GEMINI_MODEL = 'gemini-helium';
+
+function getGeminiApiKey(): string {
+  return (process.env.GEMINI_API_KEY ?? '').trim();
+}
+
+function createGeminiClient(): GoogleGenAI {
+  const apiKey = getGeminiApiKey();
+  if (!apiKey) {
+    throw new Error(
+      'Layanan AI Gemini belum aktif di server. Periksa pengaturan kunci API pada panel Settings > Secrets.'
+    );
+  }
+  return new GoogleGenAI({
+    apiKey,
+    httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+  });
+}
+
+export function getAiStatus(): AiStatus {
+  const configured = getGeminiApiKey().length > 0;
+  return {
+    configured,
+    provider: 'Gemini',
+    model: GEMINI_MODEL,
+  };
+}
+
+type ThinkingLevel = 'minimal' | 'low' | 'medium' | 'high' | 'xhigh';
+
+function isTransientError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
+  return (
+    message.includes('503') ||
+    message.includes('502') ||
+    message.includes('504') ||
+    message.includes('500') ||
+    message.includes('unavailable') ||
+    message.includes('timeout') ||
+    message.includes('econnreset') ||
+    message.includes('fetch failed')
+  );
+}
+
+function mapGeminiError(error: unknown): Error {
+  const raw = error instanceof Error ? error.message : String(error);
+  const lower = raw.toLowerCase();
+
+  if (
+    lower.includes('api_key_invalid') ||
+    lower.includes('permission_denied') ||
+    lower.includes('403') ||
+    lower.includes('401') ||
+    lower.includes('invalid api key')
+  ) {
+    return new Error(
+      'Kunci API Gemini tidak valid atau belum memiliki izin. Periksa kembali di panel Settings > Secrets.'
+    );
+  }
+
+  if (lower.includes('resource_exhausted') || lower.includes('429') || lower.includes('quota')) {
+    return new Error(
+      'Batas permintaan gratis Gemini sedang penuh sementara (429). Tunggu beberapa saat lalu coba lagi, atau tingkatkan paket kunci API di panel Settings > Secrets.'
+    );
+  }
+
+  if (lower.includes('not_found') || lower.includes('404')) {
+    return new Error(
+      `Model AI (${GEMINI_MODEL}) tidak ditemukan (404). Silakan coba ulang atau periksa konfigurasi model di server.`
+    );
+  }
+
+  return error instanceof Error ? error : new Error(raw || 'Gagal menghubungi layanan AI Gemini.');
+}
+
+async function sleep(ms: number): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function executeWithRetry<T>(fn: () => Promise<T>): Promise<T> {
+  const maxAttempts = 2;
+  let lastError: unknown;
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    try {
+      return await fn();
+    } catch (error) {
+      lastError = error;
+      if (attempt < maxAttempts && isTransientError(error)) {
+        await sleep(800 * attempt);
+        continue;
+      }
+      throw mapGeminiError(error);
+    }
+  }
+  throw mapGeminiError(lastError);
+}
+
+export async function callGeminiText(
+  prompt: string,
+  options: {
+    readonly systemInstruction: string;
+    readonly thinkingLevel?: ThinkingLevel;
+  }
+): Promise<string> {
+  const ai = createGeminiClient();
+  return executeWithRetry(async () => {
+    const interaction = await ai.interactions.create({
+      model: GEMINI_MODEL,
+      input: prompt,
+      system_instruction: options.systemInstruction,
+      ...(options.thinkingLevel
+        ? { generation_config: { thinking_level: options.thinkingLevel } }
+        : {}),
+      store: false,
+    });
+    const text = interaction.output_text?.trim();
+    if (!text) {
+      throw new Error('Respons dari AI Gemini kosong. Silakan coba ulang.');
+    }
+    return text;
+  });
+}
+
+export async function callGeminiJson(
+  prompt: string,
+  options: {
+    readonly systemInstruction: string;
+    readonly schema: Record<string, unknown>;
+    readonly thinkingLevel?: ThinkingLevel;
+  }
+): Promise<string> {
+  const ai = createGeminiClient();
+  return executeWithRetry(async () => {
+    const interaction = await ai.interactions.create({
+      model: GEMINI_MODEL,
+      input: prompt,
+      system_instruction: options.systemInstruction,
+      ...(options.thinkingLevel
+        ? { generation_config: { thinking_level: options.thinkingLevel } }
+        : {}),
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: options.schema,
+      },
+      store: false,
+    });
+    const text = interaction.output_text?.trim();
+    if (!text) {
+      throw new Error('Respons JSON dari AI Gemini kosong. Silakan coba ulang.');
+    }
+    return text;
+  });
+}
+
+export const SCHEDULE_JSON_SCHEMA: Record<string, unknown> = {
+  type: 'object',
+  properties: {
+    rows: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          hari: {
+            type: 'string',
+            enum: ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'],
+          },
+          jam_ke: { type: 'string' },
+          waktu_mulai: { type: 'string' },
+          waktu_selesai: { type: 'string' },
+          mapel_nama: { type: 'string' },
+          mapel_kode: { type: 'string' },
+          kelas_nama: { type: 'string' },
+          guru_nama: { type: 'string' },
+          ruang: { type: 'string' },
+        },
+        required: ['hari', 'jam_ke', 'mapel_nama', 'kelas_nama'],
+      },
+    },
+  },
+  required: ['rows'],
+};
+
+export const CALENDAR_JSON_SCHEMA: Record<string, unknown> = {
+  type: 'object',
+  properties: {
+    events: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          judul: { type: 'string' },
+          tanggal_mulai: {
+            type: 'string',
+            description: 'Format YYYY-MM-DD',
+          },
+          tanggal_selesai: {
+            type: 'string',
+            description: 'Format YYYY-MM-DD',
+          },
+          kategori: {
+            type: 'string',
+            enum: ['libur_nasional', 'libur_semester', 'asesmen', 'kegiatan_sekolah'],
+          },
+          is_efektif: {
+            type: 'boolean',
+            description: 'true jika masih kegiatan efektif belajar, false jika memotong jam belajar',
+          },
+        },
+        required: ['judul', 'tanggal_mulai', 'tanggal_selesai', 'kategori', 'is_efektif'],
+      },
+    },
+  },
+  required: ['events'],
+};
+
+export const ATP_JSON_SCHEMA: Record<string, unknown> = {
+  type: 'object',
+  properties: {
+    atp: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          tp_id: { type: 'string' },
+          urutan: { type: 'integer' },
+          alokasi_jp: { type: 'integer' },
+          catatan_alur: { type: 'string' },
+        },
+        required: ['tp_id', 'urutan', 'alokasi_jp', 'catatan_alur'],
+      },
+    },
+  },
+  required: ['atp'],
+};
+
+export const RPM_JSON_SCHEMA: Record<string, unknown> = {
+  type: 'object',
+  properties: {
+    judul: { type: 'string' },
+    model_pembelajaran: { type: 'string' },
+    tujuan_pembelajaran: { type: 'string' },
+    langkah_pembelajaran: { type: 'string' },
+    asesmen: { type: 'string' },
+    refleksi: { type: 'string' },
+  },
+  required: [
+    'judul',
+    'model_pembelajaran',
+    'tujuan_pembelajaran',
+    'langkah_pembelajaran',
+    'asesmen',
+    'refleksi',
+  ],
+};
+
+export interface ParsedCalendarEventDraft {
+  readonly judul: string;
+  readonly tanggal_mulai: string;
+  readonly tanggal_selesai: string;
+  readonly kategori: KalenderKategori;
+  readonly is_efektif: boolean;
+}
+
+const VALID_KATEGORI = new Set<KalenderKategori>([
+  'libur_nasional',
+  'libur_semester',
+  'asesmen',
+  'kegiatan_sekolah',
+]);
+
+function extractJsonObject(raw: string): string {
+  const trimmed = raw.trim();
+  const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  if (fenced?.[1]) {
+    return fenced[1].trim();
+  }
+  const firstBrace = trimmed.indexOf('{');
+  const lastBrace = trimmed.lastIndexOf('}');
+  if (firstBrace !== -1 && lastBrace > firstBrace) {
+    return trimmed.slice(firstBrace, lastBrace + 1);
+  }
+  return trimmed;
+}
+
+export function sanitizeParsedCalendarEvents(rawJson: string): ParsedCalendarEventDraft[] {
+  let parsed: { events?: unknown };
+  try {
+    parsed = JSON.parse(extractJsonObject(rawJson)) as { events?: unknown };
+  } catch {
+    throw new Error(
+      'Format balasan dari AI Gemini belum sesuai JSON kalender. Silakan klik analisis ulang atau periksa isi teks dokumen.'
+    );
+  }
+
+  if (!Array.isArray(parsed.events)) return [];
+
+  const results: ParsedCalendarEventDraft[] = [];
+  for (const item of parsed.events) {
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Record<string, unknown>;
+    const judul = typeof obj.judul === 'string' ? obj.judul.trim().slice(0, 140) : '';
+    const tglMulai = typeof obj.tanggal_mulai === 'string' ? obj.tanggal_mulai.trim() : '';
+    const tglSelesai =
+      typeof obj.tanggal_selesai === 'string' && obj.tanggal_selesai.trim()
+        ? obj.tanggal_selesai.trim()
+        : tglMulai;
+    const kategoriRaw = typeof obj.kategori === 'string' ? obj.kategori.trim() : '';
+    const kategori: KalenderKategori = VALID_KATEGORI.has(kategoriRaw as KalenderKategori)
+      ? (kategoriRaw as KalenderKategori)
+      : 'kegiatan_sekolah';
+    const isEfektif = typeof obj.is_efektif === 'boolean' ? obj.is_efektif : false;
+
+    if (
+      judul.length > 0 &&
+      /^\d{4}-\d{2}-\d{2}$/.test(tglMulai) &&
+      /^\d{4}-\d{2}-\d{2}$/.test(tglSelesai) &&
+      tglSelesai >= tglMulai
+    ) {
+      results.push({
+        judul,
+        tanggal_mulai: tglMulai,
+        tanggal_selesai: tglSelesai,
+        kategori,
+        is_efektif: isEfektif,
+      });
+    }
+  }
+
+  return results;
+}

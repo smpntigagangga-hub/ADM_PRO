@@ -51,7 +51,10 @@ service cloud.firestore {
     }
 
     function isBootstrappedAdminEmail() {
-      return isVerified() && request.auth.token.email == 'mursyidin66@admin.smp.belajar.id';
+      return isVerified() &&
+        ('email' in request.auth.token) &&
+        request.auth.token.email is string &&
+        request.auth.token.email.lower() == 'mursyidin66@admin.smp.belajar.id';
     }
 
     function isAdmin() {

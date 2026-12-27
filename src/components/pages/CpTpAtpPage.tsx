@@ -147,7 +147,7 @@ export function CpTpAtpPage({
       });
       setDraftAtp(res.atp);
       setMessage(
-        `AI DeepSeek menyusun ${res.atp.length} alur ATP berdasarkan Elemen + CP + Materi Esensial + TP. Periksa lalu klik Simpan ATP.`
+        `AI Gemini menyusun ${res.atp.length} alur ATP berdasarkan Elemen + CP + Materi Esensial + TP. Periksa lalu klik Simpan ATP.`
       );
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Gagal generate ATP.');
@@ -229,7 +229,7 @@ export function CpTpAtpPage({
           <p className="mt-1 text-sm text-slate-600">
             Alur penyusunan: masukkan <strong>Elemen</strong>, <strong>CP</strong>,{' '}
             <strong>Materi Esensial</strong>, dan <strong>TP</strong>, lalu generate{' '}
-            <strong>ATP</strong> otomatis menggunakan AI DeepSeek.
+            <strong>ATP</strong> otomatis menggunakan AI Gemini.
           </p>
         </div>
 
@@ -384,7 +384,7 @@ export function CpTpAtpPage({
           </button>
         </form>
 
-        {/* Langkah 3: Generate ATP dengan AI DeepSeek */}
+        {/* Langkah 3: Generate ATP dengan AI Gemini */}
         <div className="rounded-xl bg-indigo-50/70 p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="flex items-center gap-2 text-sm font-bold text-indigo-900">
@@ -392,7 +392,7 @@ export function CpTpAtpPage({
               <span>Langkah 3 — Generate ATP (Elemen + CP + Materi Esensial + TP)</span>
             </h2>
             <span className="text-xs text-indigo-800">
-              AI DeepSeek: {aiStatus.configured ? 'Siap' : 'DEEPSEEK_API_KEY belum diset'}
+              AI Gemini: {aiStatus.configured ? `Siap (${aiStatus.model})` : 'Belum aktif di server'}
             </span>
           </div>
 
@@ -452,7 +452,7 @@ export function CpTpAtpPage({
               className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
             >
               <Bot className="h-4 w-4" />
-              <span>{isGenerating ? 'Menyusun ATP...' : 'Generate ATP dengan DeepSeek'}</span>
+              <span>{isGenerating ? 'Menyusun ATP...' : 'Generate ATP dengan AI Gemini'}</span>
             </button>
           </div>
 
@@ -460,7 +460,7 @@ export function CpTpAtpPage({
             <div className="mt-4 rounded-xl border border-indigo-200 bg-white p-4">
               <div className="flex items-center justify-between gap-2">
                 <p className="text-xs font-bold text-slate-900">
-                  Draf ATP dari DeepSeek (ubah urutan/JP bila perlu)
+                  Draf ATP dari AI Gemini (ubah urutan/JP bila perlu)
                 </p>
                 <button
                   type="button"
@@ -677,7 +677,7 @@ export function CpTpAtpPage({
           </div>
         ) : (
           <p className="mt-1 text-xs text-slate-500">
-            Belum ada susunan ATP. Gunakan tombol Generate ATP dengan DeepSeek atau tombol + ATP.
+            Belum ada susunan ATP. Gunakan tombol Generate ATP dengan AI Gemini atau tombol + ATP.
           </p>
         )}
       </section>

@@ -206,7 +206,7 @@ export const DEFAULT_LANDING_CONFIG: LandingPageConfig = {
   brand_title: 'ADM_PRO',
   hero_title: 'Administrasi Guru Profesional',
   hero_subtitle:
-    'Platform perencanaan kurikulum, kalender pendidikan, minggu efektif, CP–TP–ATP, Promes, dan RPM siap cetak F4 dengan dukungan AI DeepSeek.',
+    'Platform perencanaan kurikulum, kalender pendidikan, minggu efektif, CP–TP–ATP, Promes, dan RPM siap cetak F4 dengan dukungan AI Gemini.',
   highlights: [
     'Pendaftaran guru manual tanpa akun Google',
     'Akses diaktifkan setelah disetujui oleh Admin',
@@ -252,7 +252,7 @@ export interface WorkspaceSnapshot {
 
 export interface AiStatus {
   readonly configured: boolean;
-  readonly provider: 'DeepSeek';
+  readonly provider: 'Gemini';
   readonly model: string;
 }
 

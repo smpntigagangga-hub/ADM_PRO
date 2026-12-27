@@ -685,7 +685,7 @@ function parseSpreadsheetRows(buffer: Buffer): {
  * - XML (termasuk ekspor aSc Timetables)
  * - Excel (.xlsx, .xls, .ods) & CSV
  * - JSON
- * - PDF, PNG, JPG, WEBP, TXT (mengembalikan textPreview agar bisa dianalisis AI DeepSeek)
+ * - PDF, PNG, JPG, WEBP, TXT (mengembalikan textPreview agar bisa dianalisis AI Gemini)
  */
 export async function parseScheduleFile(
   fileName: string,
@@ -706,7 +706,7 @@ export async function parseScheduleFile(
       classes: [],
       textPreview: xmlText.slice(0, MAX_TEXT_CHARS),
       warning:
-        'File XML bukan struktur standar aSc Timetables (<timetable>). Anda tetap dapat menganalisis teksnya menggunakan AI DeepSeek.',
+        'File XML bukan struktur standar aSc Timetables (<timetable>). Anda tetap dapat menganalisis teksnya menggunakan AI Gemini.',
     };
   }
 
@@ -720,7 +720,7 @@ export async function parseScheduleFile(
       textPreview,
       warning:
         rows.length === 0
-          ? 'Format kolom spreadsheet tidak langsung cocok dengan kolom Hari/Mapel (mis. format matriks). Klik "Analisis dengan AI DeepSeek" agar AI mengekstrak jadwal dari isi tabel ini.'
+          ? 'Format kolom spreadsheet tidak langsung cocok dengan kolom Hari/Mapel (mis. format matriks). Klik "Analisis Jadwal dengan AI Gemini" agar AI mengekstrak jadwal dari isi tabel ini.'
           : null,
     };
   }
@@ -767,7 +767,7 @@ export async function parseScheduleFile(
         textPreview: text.slice(0, MAX_TEXT_CHARS),
         warning:
           rows.length === 0
-            ? 'JSON belum cocok dengan daftar jadwal. Anda bisa menggunakan tombol Analisis AI DeepSeek.'
+            ? 'JSON belum cocok dengan daftar jadwal. Anda bisa menggunakan tombol Analisis Jadwal dengan AI Gemini.'
             : null,
       };
     } catch {
@@ -792,7 +792,7 @@ export async function parseScheduleFile(
     textPreview: extracted.text,
     warning:
       extracted.warning ??
-      'Teks berhasil dibaca dari file. Klik "Analisis Jadwal dengan DeepSeek" untuk mengubahnya menjadi tabel jadwal otomatis.',
+      'Teks berhasil dibaca dari file. Klik "Analisis Jadwal dengan AI Gemini" untuk mengubahnya menjadi tabel jadwal otomatis.',
   };
 }
 

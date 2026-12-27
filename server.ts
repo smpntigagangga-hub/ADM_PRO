@@ -5,10 +5,15 @@ import { getApp, getApps, initializeApp } from 'firebase-admin/app';
 import { getAuth, type DecodedIdToken } from 'firebase-admin/auth';
 import { createServer as createViteServer } from 'vite';
 import {
-  callDeepSeek,
+  ATP_JSON_SCHEMA,
+  CALENDAR_JSON_SCHEMA,
+  RPM_JSON_SCHEMA,
+  SCHEDULE_JSON_SCHEMA,
+  callGeminiJson,
+  callGeminiText,
   getAiStatus,
   sanitizeParsedCalendarEvents,
-} from './server/deepseek.ts';
+} from './server/ai.ts';
 import {
   extractTextFromUploadedFile,
   normalizeImportedHari,
@@ -97,7 +102,7 @@ async function startServer() {
     next();
   });
 
-  // --- STATUS AI DEEPSEEK (hanya butuh login Firebase valid) ---
+  // --- STATUS AI GEMINI (hanya butuh login Firebase valid) ---
   app.get('/api/ai/status', requireFirebaseAuth, (_req, res) => {
     res.json(getAiStatus());
   });
@@ -143,7 +148,7 @@ async function startServer() {
     }
   });
 
-  // --- AI DEEPSEEK SERVER PROXY ---
+  // --- AI GEMINI SERVER PROXY ---
   app.post('/api/ai/analyze-schedule', requireFirebaseAuth, async (req, res) => {
     const text = cleanText(req.body?.text, 30000);
     if (text.length < 15) {
@@ -152,17 +157,12 @@ async function startServer() {
     }
 
     try {
-      const rawJson = await callDeepSeek(
-        [
-          {
-            role: 'system',
-            content:
-              'Anda adalah analis jadwal pelajaran sekolah Indonesia (termasuk format aSc Timetables, Excel, PDF, atau hasil OCR gambar). Ekstrak jadwal mengajar ke JSON valid: {"rows":[{"hari":"Senin|Selasa|Rabu|Kamis|Jumat|Sabtu","jam_ke":"1","waktu_mulai":"07:30","waktu_selesai":"08:10","mapel_nama":"...","mapel_kode":"...","kelas_nama":"...","guru_nama":"...","ruang":"..."}]}. Hanya kembalikan JSON.',
-          },
-          { role: 'user', content: `Data jadwal:\n${text}` },
-        ],
-        { jsonMode: true, temperature: 0.1 }
-      );
+      const rawJson = await callGeminiJson(`Data jadwal:\n${text}`, {
+        systemInstruction:
+          'Anda adalah analis jadwal pelajaran sekolah Indonesia (termasuk format aSc Timetables, Excel, PDF, atau hasil OCR gambar). Ekstrak seluruh jadwal mengajar secara akurat ke format JSON sesuai skema. Pastikan hari valid (Senin-Sabtu), jam_ke jelas, dan nama mata pelajaran/kelas sesuai teks sumber.',
+        schema: SCHEDULE_JSON_SCHEMA,
+        thinkingLevel: 'high',
+      });
       const parsed = JSON.parse(rawJson) as { rows?: unknown };
       const rows = Array.isArray(parsed.rows)
         ? parsed.rows
@@ -202,19 +202,14 @@ async function startServer() {
     }
 
     try {
-      const rawJson = await callDeepSeek(
-        [
-          {
-            role: 'system',
-            content:
-              'Anda adalah analis Kalender Pendidikan Indonesia. Konversikan seluruh tanggal berbahasa Indonesia (contoh: "13–15 Juli 2026" menjadi "2026-07-13" s.d. "2026-07-15") ke JSON valid berbentuk {"events":[{"judul":"...","tanggal_mulai":"YYYY-MM-DD","tanggal_selesai":"YYYY-MM-DD","kategori":"libur_nasional|libur_semester|asesmen|kegiatan_sekolah","is_efektif":false}]}. Pastikan menangkap: permulaan tahun ajaran & MPLS, asesmen sumatif/PTS/ASTS/PAS/ASAS/ujian sekolah/pembagian rapor, libur semester, libur nasional, libur keagamaan, dan libur khusus daerah. Hanya kembalikan JSON.',
-          },
-          {
-            role: 'user',
-            content: `Tahun Ajaran: ${tahunAjaran || '-'}\nSemester: ${semesterLabel || '-'}\n\nIsi dokumen Kalender Pendidikan:\n${text}`,
-          },
-        ],
-        { jsonMode: true, temperature: 0.1 }
+      const rawJson = await callGeminiJson(
+        `Tahun Ajaran: ${tahunAjaran || '-'}\nSemester: ${semesterLabel || '-'}\n\nIsi dokumen Kalender Pendidikan:\n${text}`,
+        {
+          systemInstruction:
+            'Anda adalah analis Kalender Pendidikan Indonesia yang sangat teliti. Konversikan seluruh tanggal berbahasa Indonesia (contoh: "13–15 Juli 2026" menjadi tanggal_mulai "2026-07-13" dan tanggal_selesai "2026-07-15") ke format JSON sesuai skema. Pastikan menangkap seluruh agenda penting: permulaan tahun ajaran & MPLS, asesmen sumatif/PTS/ASTS/PAS/ASAS/ujian sekolah/pembagian rapor, libur semester, libur nasional, libur keagamaan, dan libur khusus daerah. Set is_efektif = false untuk hari libur, ujian, MPLS, dan pembagian rapor yang memotong kegiatan belajar efektif.',
+          schema: CALENDAR_JSON_SCHEMA,
+          thinkingLevel: 'high',
+        }
       );
       const events = sanitizeParsedCalendarEvents(rawJson);
       res.json({ events });
@@ -246,19 +241,14 @@ async function startServer() {
         })
         .join('\n');
 
-      const rawJson = await callDeepSeek(
-        [
-          {
-            role: 'system',
-            content:
-              'Anda adalah ahli Kurikulum Merdeka Indonesia. Susun Alur Tujuan Pembelajaran (ATP) dari mudah ke sulit mengacu pada kata kunci Elemen + CP + Materi Esensial + TP. Kembalikan JSON valid: {"atp":[{"tp_id":"...","urutan":1,"alokasi_jp":4,"catatan_alur":"penjelasan singkat kaitan elemen, CP, materi esensial, dan alasan urutan"}]}. Total alokasi_jp sebaiknya mendekati atau tidak melebihi kuota JP tersedia bila diberikan.',
-          },
-          {
-            role: 'user',
-            content: `Mata Pelajaran: ${mapel}\nFase: ${fase}\nKuota JP Efektif Semester: ${jpTersedia > 0 ? jpTersedia : 'belum ditentukan'}\nElemen: ${elemen}\nCP: ${cpDeskripsi}\nMateri Esensial: ${materiEsensial}\nDaftar TP:\n${tpLines}`,
-          },
-        ],
-        { jsonMode: true, temperature: 0.2 }
+      const rawJson = await callGeminiJson(
+        `Mata Pelajaran: ${mapel}\nFase: ${fase}\nKuota JP Efektif Semester: ${jpTersedia > 0 ? jpTersedia : 'belum ditentukan'}\nElemen: ${elemen}\nCP: ${cpDeskripsi}\nMateri Esensial: ${materiEsensial}\nDaftar TP:\n${tpLines}`,
+        {
+          systemInstruction:
+            'Anda adalah ahli Kurikulum Merdeka Indonesia. Susun Alur Tujuan Pembelajaran (ATP) secara sistematis dari mudah ke sulit mengacu pada kata kunci Elemen + CP + Materi Esensial + TP. Kembalikan JSON sesuai skema. Total alokasi_jp sebaiknya mendekati atau tidak melebihi kuota JP tersedia bila diberikan.',
+          schema: ATP_JSON_SCHEMA,
+          thinkingLevel: 'high',
+        }
       );
 
       const parsed = JSON.parse(rawJson) as { atp?: unknown };
@@ -294,19 +284,14 @@ async function startServer() {
     }
 
     try {
-      const rawJson = await callDeepSeek(
-        [
-          {
-            role: 'system',
-            content:
-              'Anda adalah pendamping penyusunan Rencana Pembelajaran Mendalam (RPM) untuk guru di Indonesia. Kembalikan JSON valid: {"judul":"...","model_pembelajaran":"...","tujuan_pembelajaran":"...","langkah_pembelajaran":"...","asesmen":"...","refleksi":"..."} menggunakan bahasa Indonesia yang profesional, jelas, dan aplikatif.',
-          },
-          {
-            role: 'user',
-            content: `Mapel: ${mapel}\nKelas: ${kelas}\nAlokasi Waktu: ${alokasi}\nTopik/Materi: ${topik}\nTP Acuan: ${tpText}`,
-          },
-        ],
-        { jsonMode: true, temperature: 0.4 }
+      const rawJson = await callGeminiJson(
+        `Mapel: ${mapel}\nKelas: ${kelas}\nAlokasi Waktu: ${alokasi}\nTopik/Materi: ${topik}\nTP Acuan: ${tpText}`,
+        {
+          systemInstruction:
+            'Anda adalah pendamping penyusunan Rencana Pembelajaran Mendalam (RPM) untuk guru di Indonesia. Kembalikan JSON sesuai skema menggunakan bahasa Indonesia yang profesional, jelas, terstruktur, dan aplikatif.',
+          schema: RPM_JSON_SCHEMA,
+          thinkingLevel: 'medium',
+        }
       );
       const parsed = JSON.parse(rawJson) as Record<string, unknown>;
       res.json({
@@ -333,20 +318,14 @@ async function startServer() {
     }
 
     try {
-      const reply = await callDeepSeek(
-        [
-          {
-            role: 'system',
-            content:
-              'Anda adalah AI Teaching Assistant untuk ADM_PRO (Administrasi Guru Profesional) di Indonesia. Bantu guru menyusun perencanaan kurikulum, ide pembelajaran bermakna, asesmen, dan administrasi kelas dalam bahasa Indonesia yang sopan, terstruktur, dan praktis.',
-          },
-          { role: 'user', content: prompt },
-        ],
-        { temperature: 0.5 }
-      );
+      const reply = await callGeminiText(prompt, {
+        systemInstruction:
+          'Anda adalah AI Teaching Assistant untuk ADM_PRO (Administrasi Guru Profesional) di Indonesia. Bantu guru menyusun perencanaan kurikulum, ide pembelajaran bermakna, asesmen, dan administrasi kelas dalam bahasa Indonesia yang sopan, terstruktur, dan praktis.',
+        thinkingLevel: 'high',
+      });
       res.json({ reply });
     } catch (error) {
-      const msg = error instanceof Error ? error.message : 'Gagal menghubungi DeepSeek.';
+      const msg = error instanceof Error ? error.message : 'Gagal menghubungi AI Gemini.';
       res.status(getAiStatus().configured ? 502 : 503).json({ error: msg });
     }
   });

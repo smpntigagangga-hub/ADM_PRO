@@ -100,7 +100,7 @@ export function KalenderPage({
         setError(res.warning);
       } else {
         setMessage(
-          `File ${res.format} "${file.name}" berhasil dibaca. Periksa teks di bawah lalu klik "Analisis Kalender dengan DeepSeek".`
+          `File ${res.format} "${file.name}" berhasil dibaca. Periksa teks di bawah lalu klik "Analisis Kalender dengan AI Gemini".`
         );
       }
     } catch (err) {
@@ -149,11 +149,11 @@ export function KalenderPage({
       setAiDrafts(res.events.map((ev) => ({ ...ev, selected: true })));
       if (res.events.length === 0) {
         setError(
-          'AI DeepSeek belum menemukan tanggal agenda yang jelas di dalam teks. Pastikan teks memuat tanggal/bulan/tahun kegiatan (contoh: 13–15 Juli 2026 MPLS).'
+          'AI Gemini belum menemukan tanggal agenda yang jelas di dalam teks. Pastikan teks memuat tanggal/bulan/tahun kegiatan (contoh: 13–15 Juli 2026 MPLS).'
         );
       } else {
         setMessage(
-          `AI DeepSeek menemukan ${res.events.length} agenda. Silakan periksa daftar hasil analisis sebelum disimpan.`
+          `AI Gemini menemukan ${res.events.length} agenda. Silakan periksa daftar hasil analisis sebelum disimpan.`
         );
       }
     } catch (err) {
@@ -253,7 +253,7 @@ export function KalenderPage({
             </h1>
             <p className="mt-1 text-sm text-slate-600">
               Unggah atau tempel isi Kalender Pendidikan Dinas Pendidikan untuk dianalisis
-              AI DeepSeek menjadi MPLS, asesmen, libur semester, libur nasional, dan
+              AI Gemini menjadi MPLS, asesmen, libur semester, libur nasional, dan
               libur daerah.
             </p>
           </div>
@@ -296,15 +296,15 @@ export function KalenderPage({
           </div>
         ) : null}
 
-        {/* Panel Unggah & Analisis AI DeepSeek */}
+        {/* Panel Unggah & Analisis AI Gemini */}
         <div className="mt-6 rounded-2xl bg-teal-50/70 p-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2 text-sm font-bold text-teal-900">
               <Bot className="h-4 w-4" aria-hidden="true" />
-              <span>Analisis Kalender dengan AI DeepSeek</span>
+              <span>Analisis Kalender dengan AI Gemini</span>
             </div>
             <span className="text-xs font-medium text-teal-800">
-              Status: {aiStatus.configured ? `Siap (${aiStatus.model})` : 'DEEPSEEK_API_KEY belum diatur di server'}
+              Status: {aiStatus.configured ? `Siap (${aiStatus.model})` : 'Belum aktif di server'}
             </span>
           </div>
 
@@ -341,10 +341,9 @@ export function KalenderPage({
             <div className="mt-3 flex items-start gap-2 rounded-xl bg-amber-50 px-3.5 py-2.5 text-xs leading-relaxed text-amber-900">
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
               <span>
-                Kunci API <strong>DEEPSEEK_API_KEY</strong> belum diatur pada server
-                (Secrets / file <code className="font-mono">.env</code>). Analisis AI
-                DeepSeek baru dapat berjalan setelah kunci tersebut ditambahkan. Anda
-                tetap dapat menginput agenda kalender melalui formulir manual di bawah.
+                Layanan AI Gemini belum aktif di server. Periksa pengaturan kunci API pada
+                panel <strong>Settings &gt; Secrets</strong>. Sementara itu Anda tetap
+                dapat menginput agenda kalender melalui formulir manual di bawah.
               </span>
             </div>
           ) : null}
@@ -357,7 +356,7 @@ export function KalenderPage({
               className="inline-flex items-center gap-2 rounded-xl bg-teal-600 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-teal-700 disabled:opacity-50"
             >
               <Bot className="h-4 w-4" aria-hidden="true" />
-              <span>{isAnalyzing ? 'Menganalisis...' : 'Analisis Kalender dengan DeepSeek'}</span>
+              <span>{isAnalyzing ? 'Menganalisis...' : 'Analisis Kalender dengan AI Gemini'}</span>
             </button>
             {!selectedSemId ? (
               <span className="text-xs font-medium text-amber-800">
@@ -482,7 +481,7 @@ export function KalenderPage({
         {events.length === 0 ? (
           <p className="mt-3 text-sm text-slate-500">
             Belum ada agenda kalender pada semester ini. Gunakan form manual atau analisis
-            AI DeepSeek di atas.
+            AI Gemini di atas.
           </p>
         ) : (
           <div className="mt-4 overflow-x-auto">
