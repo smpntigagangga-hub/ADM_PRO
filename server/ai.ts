@@ -4,7 +4,10 @@ import type { AiStatus, KalenderKategori } from '../src/types/domain.ts';
 export const GEMINI_MODEL = 'gemini-helium';
 
 function getGeminiApiKey(): string {
-  return (process.env.GEMINI_API_KEY ?? '').trim();
+  return (process.env.GEMINI_API_KEY ?? '')
+    .trim()
+    .replace(/^["']|["']$/g, '')
+    .trim();
 }
 
 function createGeminiClient(): GoogleGenAI {
@@ -52,31 +55,53 @@ interface ExtractedApiError {
 }
 
 function parseGoogleErrorJson(text: string): { reason: string; message: string } | null {
-  try {
-    const parsed = JSON.parse(text) as {
-      error?: {
-        message?: string;
-        status?: string;
-        details?: readonly { reason?: string; '@type'?: string }[];
-      };
-      message?: string;
-    };
-    const errObj = parsed.error;
-    const msg =
-      (typeof errObj?.message === 'string' && errObj.message.trim()) ||
-      (typeof parsed.message === 'string' && parsed.message.trim()) ||
-      '';
-    const detailReason = Array.isArray(errObj?.details)
-      ? errObj.details.find((d) => typeof d?.reason === 'string')?.reason ?? ''
-      : '';
-    const statusStr = typeof errObj?.status === 'string' ? errObj.status : '';
-    const reason = detailReason || statusStr;
-    if (msg || reason) {
-      return { reason, message: msg };
-    }
-  } catch {
-    // bukan JSON
+  const candidates = [text];
+  const firstObj = text.indexOf('{');
+  const lastObj = text.lastIndexOf('}');
+  if (firstObj !== -1 && lastObj > firstObj) {
+    candidates.push(text.slice(firstObj, lastObj + 1));
   }
+
+  for (const snippet of candidates) {
+    try {
+      const rawParsed = JSON.parse(snippet) as unknown;
+      const parsed = (
+        Array.isArray(rawParsed) ? rawParsed[0] : rawParsed
+      ) as {
+        error?: {
+          message?: string;
+          status?: string;
+          details?: readonly { reason?: string; '@type'?: string }[];
+        };
+        message?: string;
+      } | null;
+      const errObj = parsed?.error;
+      const msg =
+        (typeof errObj?.message === 'string' && errObj.message.trim()) ||
+        (typeof parsed?.message === 'string' && parsed.message.trim()) ||
+        '';
+      const detailReason = Array.isArray(errObj?.details)
+        ? errObj.details.find((d) => typeof d?.reason === 'string')?.reason ?? ''
+        : '';
+      const statusStr = typeof errObj?.status === 'string' ? errObj.status : '';
+      const reason = detailReason || statusStr;
+      if (msg || reason) {
+        return { reason, message: msg };
+      }
+    } catch {
+      // coba ekstraksi regex di bawah
+    }
+  }
+
+  const reasonMatch = text.match(/"reason"\s*:\s*"([^"]+)"/);
+  const msgMatch = text.match(/"message"\s*:\s*"([^"]+)"/);
+  if (reasonMatch?.[1] || msgMatch?.[1]) {
+    return {
+      reason: reasonMatch?.[1] ?? '',
+      message: msgMatch?.[1] ?? '',
+    };
+  }
+
   return null;
 }
 
@@ -153,24 +178,35 @@ async function extractApiErrorDetails(error: unknown): Promise<ExtractedApiError
 
 async function mapGeminiError(error: unknown): Promise<Error> {
   const details = await extractApiErrorDetails(error);
-  console.error('[ADM_PRO][Gemini Error]', {
-    status: details.status,
-    reason: details.reason,
-    detail: details.detailMessage,
-  });
+  const singleLineDetail = details.detailMessage.replace(/\s+/g, ' ').trim().slice(0, 240);
+  console.warn(
+    `[ADM_PRO][Gemini] status=${details.status ?? '-'} reason=${details.reason || '-'} detail=${singleLineDetail}`
+  );
 
   const combined = `${details.reason} ${details.detailMessage}`.toLowerCase();
 
   if (
+    combined.includes('api_key_service_blocked') ||
+    combined.includes('service_disabled') ||
+    combined.includes('api_key_http_referrer_blocked') ||
+    combined.includes('requests from referer')
+  ) {
+    return new Error(
+      'Kunci API ini belum mengizinkan akses ke Gemini API (Generative Language API). Gunakan kunci API Gemini langsung dari Google AI Studio (bukan kunci Firebase atau kunci yang dibatasi domain) di panel Settings > Secrets.'
+    );
+  }
+
+  if (
     combined.includes('api_key_invalid') ||
     combined.includes('api key not valid') ||
+    combined.includes('api_key_expired') ||
     combined.includes('invalid api key') ||
     combined.includes('permission_denied') ||
     details.status === 403 ||
     details.status === 401
   ) {
     return new Error(
-      'Kunci API Gemini tidak valid atau belum memiliki izin. Periksa kembali kunci API di panel Settings > Secrets.'
+      'Kunci API Gemini tidak valid atau belum memiliki izin. Pastikan GEMINI_API_KEY di panel Settings > Secrets adalah kunci API Gemini dari Google AI Studio tanpa spasi atau tanda kutip tambahan.'
     );
   }
 
