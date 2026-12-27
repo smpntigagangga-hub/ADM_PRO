@@ -112,12 +112,22 @@ export function KalenderPage({
   };
 
   const handleAnalyzeWithAi = async () => {
-    if (!currentSemester) {
-      setError('Pilih semester terlebih dahulu.');
-      return;
-    }
     setError(null);
     setMessage(null);
+
+    if (!currentSemester) {
+      setError(
+        'Pilih atau buat Semester terlebih dahulu di menu Panel Admin → Master Data sebelum menganalisis kalender.'
+      );
+      return;
+    }
+    if (kaldikText.trim().length < 20) {
+      setError(
+        'Teks Kalender Pendidikan masih terlalu pendek (minimal 20 karakter). Unggah file dokumen atau tempel isi kalender di kotak teks terlebih dahulu.'
+      );
+      return;
+    }
+
     setIsAnalyzing(true);
     try {
       const res = await apiRequest<{
@@ -131,9 +141,15 @@ export function KalenderPage({
         },
       });
       setAiDrafts(res.events.map((ev) => ({ ...ev, selected: true })));
-      setMessage(
-        `AI DeepSeek menemukan ${res.events.length} agenda. Silakan periksa daftar hasil analisis sebelum disimpan.`
-      );
+      if (res.events.length === 0) {
+        setError(
+          'AI DeepSeek belum menemukan tanggal agenda yang jelas di dalam teks. Pastikan teks memuat tanggal/bulan/tahun kegiatan (contoh: 13–15 Juli 2026 MPLS).'
+        );
+      } else {
+        setMessage(
+          `AI DeepSeek menemukan ${res.events.length} agenda. Silakan periksa daftar hasil analisis sebelum disimpan.`
+        );
+      }
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Gagal menganalisis kalender.');
     } finally {
@@ -304,16 +320,37 @@ export function KalenderPage({
             className="mt-3 w-full rounded-xl border border-teal-200 bg-white p-3 text-sm text-slate-900 focus:border-teal-600 focus:outline-none"
           />
 
+          {!aiStatus.configured ? (
+            <div className="mt-3 flex items-start gap-2 rounded-xl bg-amber-50 px-3.5 py-2.5 text-xs leading-relaxed text-amber-900">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>
+                Kunci API <strong>DEEPSEEK_API_KEY</strong> belum diatur pada server
+                (Secrets / file <code className="font-mono">.env</code>). Analisis AI
+                DeepSeek baru dapat berjalan setelah kunci tersebut ditambahkan. Anda
+                tetap dapat menginput agenda kalender melalui formulir manual di bawah.
+              </span>
+            </div>
+          ) : null}
+
           <div className="mt-3 flex flex-wrap items-center gap-3">
             <button
               type="button"
-              disabled={isAnalyzing || kaldikText.trim().length < 20 || !selectedSemId}
+              disabled={isAnalyzing || isReadingFile}
               onClick={() => void handleAnalyzeWithAi()}
               className="inline-flex items-center gap-2 rounded-xl bg-teal-600 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-teal-700 disabled:opacity-50"
             >
               <Bot className="h-4 w-4" aria-hidden="true" />
               <span>{isAnalyzing ? 'Menganalisis...' : 'Analisis Kalender dengan DeepSeek'}</span>
             </button>
+            {!selectedSemId ? (
+              <span className="text-xs font-medium text-amber-800">
+                Belum ada semester aktif — tambahkan di menu Panel Admin → Master Data.
+              </span>
+            ) : kaldikText.trim().length > 0 && kaldikText.trim().length < 20 ? (
+              <span className="text-xs text-slate-600">
+                Minimal 20 karakter ({kaldikText.trim().length}/20).
+              </span>
+            ) : null}
           </div>
 
           {aiDrafts.length > 0 ? (

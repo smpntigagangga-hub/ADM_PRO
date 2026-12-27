@@ -96,4 +96,73 @@
     break-inside: avoid;
     page-break-inside: avoid;
   }
+
+  .print-preview-bar {
+    display: none !important;
+  }
+
+  .print-preview-mode {
+    background: #ffffff !important;
+  }
+
+  .print-preview-mode .print-main {
+    width: 100% !important;
+    max-width: none !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+  }
+}
+
+/* Mode Pratinjau Cetak F4 di dalam layar (bekerja bahkan jika iframe memblokir dialog print) */
+.print-preview-mode {
+  background: #e2e8f0 !important;
+  min-height: 100vh;
+}
+
+.print-preview-mode .no-print {
+  display: none !important;
+}
+
+.print-preview-mode .print-only {
+  display: block !important;
+}
+
+.print-preview-mode .print-main {
+  display: block !important;
+  width: 215mm !important;
+  max-width: calc(100% - 2rem) !important;
+  min-height: 330mm;
+  margin: 1.5rem auto 3rem !important;
+  padding: 14mm !important;
+  background: #ffffff !important;
+  color: #0f172a !important;
+  box-shadow: 0 20px 45px rgba(15, 23, 42, 0.16);
+  border-radius: 6px;
+}
+
+.print-preview-mode .print-card {
+  border: none !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+  background: #ffffff !important;
+}
+
+.print-preview-mode .print-table {
+  width: 100% !important;
+  border-collapse: collapse !important;
+  font-size: 9pt !important;
+}
+
+.print-preview-mode .print-table th,
+.print-preview-mode .print-table td {
+  border: 1px solid #334155 !important;
+  padding: 5px 7px !important;
+  color: #0f172a !important;
+}
+
+.print-preview-mode .print-preview-bar {
+  display: flex !important;
 }

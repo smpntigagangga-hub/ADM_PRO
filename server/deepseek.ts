@@ -96,18 +96,34 @@ export async function callDeepSeek(
       signal: controller.signal,
     });
 
-    const data = (await response.json()) as DeepSeekResponse;
-    if (!response.ok) {
-      const msg = data.error?.message ?? `HTTP ${response.status}`;
-      throw new Error(`Permintaan ke DeepSeek gagal: ${msg}`);
+    const rawBody = await response.text();
+    let data: DeepSeekResponse | null = null;
+    try {
+      data = JSON.parse(rawBody) as DeepSeekResponse;
+    } catch {
+      data = null;
     }
 
-    const content = data.choices?.[0]?.message?.content;
+    if (!response.ok) {
+      const msg =
+        data?.error?.message ??
+        (rawBody.trim().slice(0, 200) || `HTTP ${response.status}`);
+      throw new Error(`Permintaan ke DeepSeek gagal (${response.status}): ${msg}`);
+    }
+
+    const content = data?.choices?.[0]?.message?.content;
     if (typeof content !== 'string' || content.trim().length === 0) {
       throw new Error('Respons dari DeepSeek kosong.');
     }
 
     return content;
+  } catch (error) {
+    if (error instanceof Error && error.name === 'AbortError') {
+      throw new Error(
+        'Waktu tunggu ke DeepSeek habis (45 detik). Coba persingkat teks dokumen atau ulangi beberapa saat lagi.'
+      );
+    }
+    throw error;
   } finally {
     clearTimeout(timeout);
   }
@@ -128,8 +144,30 @@ const VALID_KATEGORI = new Set<KalenderKategori>([
   'kegiatan_sekolah',
 ]);
 
+function extractJsonObject(raw: string): string {
+  const trimmed = raw.trim();
+  const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  if (fenced?.[1]) {
+    return fenced[1].trim();
+  }
+  const firstBrace = trimmed.indexOf('{');
+  const lastBrace = trimmed.lastIndexOf('}');
+  if (firstBrace !== -1 && lastBrace > firstBrace) {
+    return trimmed.slice(firstBrace, lastBrace + 1);
+  }
+  return trimmed;
+}
+
 export function sanitizeParsedCalendarEvents(rawJson: string): ParsedCalendarEventDraft[] {
-  const parsed = JSON.parse(rawJson) as { events?: unknown };
+  let parsed: { events?: unknown };
+  try {
+    parsed = JSON.parse(extractJsonObject(rawJson)) as { events?: unknown };
+  } catch {
+    throw new Error(
+      'Format balasan dari DeepSeek belum sesuai JSON kalender. Silakan klik analisis ulang atau periksa isi teks dokumen.'
+    );
+  }
+
   if (!Array.isArray(parsed.events)) return [];
 
   const results: ParsedCalendarEventDraft[] = [];
@@ -151,7 +189,8 @@ export function sanitizeParsedCalendarEvents(rawJson: string): ParsedCalendarEve
     if (
       judul.length > 0 &&
       /^\d{4}-\d{2}-\d{2}$/.test(tglMulai) &&
-      /^\d{4}-\d{2}-\d{2}$/.test(tglSelesai)
+      /^\d{4}-\d{2}-\d{2}$/.test(tglSelesai) &&
+      tglSelesai >= tglMulai
     ) {
       results.push({
         judul,

@@ -31,3 +31,35 @@ export function readFileAsBase64(file: File): Promise<EncodedFilePayload> {
     reader.readAsDataURL(file);
   });
 }
+
+const MAX_IMAGE_DATA_BYTES = 1.2 * 1024 * 1024; // ~1.2 MB
+const ALLOWED_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/jpg', 'image/webp']);
+
+/**
+ * Mengonversi file gambar (PNG/JPG/WEBP) menjadi Data URL aman untuk logo, banner, atau foto profil.
+ */
+export function readImageAsDataUrl(file: File): Promise<string> {
+  if (!ALLOWED_IMAGE_TYPES.has(file.type.toLowerCase())) {
+    return Promise.reject(
+      new Error('Format gambar harus PNG, JPG, atau WEBP.')
+    );
+  }
+  if (file.size > MAX_IMAGE_DATA_BYTES) {
+    return Promise.reject(
+      new Error('Ukuran gambar maksimal 1,2 MB agar halaman cepat dimuat.')
+    );
+  }
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Gagal membaca file gambar.'));
+    reader.onload = () => {
+      const result = typeof reader.result === 'string' ? reader.result : '';
+      if (!result.startsWith('data:image/')) {
+        reject(new Error('Isi file gambar tidak valid.'));
+        return;
+      }
+      resolve(result);
+    };
+    reader.readAsDataURL(file);
+  });
+}

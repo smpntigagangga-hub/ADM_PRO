@@ -1,25 +1,28 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import type {
-  AlurTujuanPembelajaran,
-  CapaianPembelajaran,
-  JadwalMengajar,
-  KalenderEvent,
-  KelasFase,
-  MataPelajaran,
-  MingguKalender,
-  PengaturanMapelKelas,
-  PromesDistribusi,
-  PublicUser,
-  RpmDokumen,
-  SchoolProfile,
-  Semester,
-  TahunAjaran,
-  TujuanPembelajaran,
-  UserRole,
-  UserStatus,
-  WorkspaceSnapshot,
+import {
+  DEFAULT_LANDING_CONFIG,
+  type AlurTujuanPembelajaran,
+  type CapaianPembelajaran,
+  type JadwalMengajar,
+  type KalenderEvent,
+  type KelasFase,
+  type LandingPageConfig,
+  type LandingThemeKey,
+  type MataPelajaran,
+  type MingguKalender,
+  type PengaturanMapelKelas,
+  type PromesDistribusi,
+  type PublicUser,
+  type RpmDokumen,
+  type SchoolProfile,
+  type Semester,
+  type TahunAjaran,
+  type TujuanPembelajaran,
+  type UserRole,
+  type UserStatus,
+  type WorkspaceSnapshot,
 } from '../src/types/domain.ts';
 import { generateMingguKalenderForSemester } from './calendarUtils.ts';
 
@@ -54,6 +57,7 @@ export interface DatabaseSchema {
   rpm_dokumen: RpmDokumen[];
   jadwal_mengajar: JadwalMengajar[];
   school_profile: SchoolProfile;
+  landing_config: LandingPageConfig;
 }
 
 const DATA_DIR = path.resolve(process.cwd(), 'data');
@@ -91,6 +95,83 @@ function createEmptyDatabase(): DatabaseSchema {
       kota_ttd: '',
       tanggal_ttd: '',
     },
+    landing_config: {
+      ...DEFAULT_LANDING_CONFIG,
+      highlights: [...DEFAULT_LANDING_CONFIG.highlights],
+    },
+  };
+}
+
+const VALID_THEMES = new Set<LandingThemeKey>(['ocean', 'indigo', 'emerald', 'sunset']);
+const SAFE_DATA_IMAGE_RE = /^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/;
+const MAX_DATA_IMAGE_LEN = 2_000_000;
+
+function sanitizeText(val: unknown, fallback: string, maxLen: number): string {
+  if (typeof val !== 'string') return fallback;
+  return val.trim().slice(0, maxLen);
+}
+
+function sanitizeImageUrl(val: unknown, fallback = ''): string {
+  if (typeof val !== 'string') return fallback;
+  const trimmed = val.trim();
+  if (!trimmed) return '';
+  if (SAFE_DATA_IMAGE_RE.test(trimmed) && trimmed.length <= MAX_DATA_IMAGE_LEN) {
+    return trimmed;
+  }
+  if (trimmed.length <= 500) {
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+        return trimmed;
+      }
+    } catch {
+      return fallback;
+    }
+  }
+  return fallback;
+}
+
+export function sanitizeLandingConfig(raw: unknown, current?: LandingPageConfig): LandingPageConfig {
+  const base = current ?? DEFAULT_LANDING_CONFIG;
+  if (!raw || typeof raw !== 'object') {
+    return { ...base, highlights: [...base.highlights] };
+  }
+  const obj = raw as Record<string, unknown>;
+  const themeRaw = typeof obj.theme === 'string' ? obj.theme.trim() : '';
+  const theme: LandingThemeKey = VALID_THEMES.has(themeRaw as LandingThemeKey)
+    ? (themeRaw as LandingThemeKey)
+    : base.theme;
+
+  let highlights: string[] = [...base.highlights];
+  if (Array.isArray(obj.highlights)) {
+    highlights = obj.highlights
+      .filter((item): item is string => typeof item === 'string')
+      .map((item) => item.trim().slice(0, 160))
+      .filter(Boolean)
+      .slice(0, 6);
+  }
+
+  return {
+    brand_title: sanitizeText(obj.brand_title, base.brand_title, 40) || DEFAULT_LANDING_CONFIG.brand_title,
+    hero_title: sanitizeText(obj.hero_title, base.hero_title, 120) || DEFAULT_LANDING_CONFIG.hero_title,
+    hero_subtitle: sanitizeText(obj.hero_subtitle, base.hero_subtitle, 400),
+    highlights,
+    logo_url: sanitizeImageUrl(obj.logo_url, base.logo_url),
+    banner_url: sanitizeImageUrl(obj.banner_url, base.banner_url),
+    show_banner: typeof obj.show_banner === 'boolean' ? obj.show_banner : base.show_banner,
+    theme,
+    login_title: sanitizeText(obj.login_title, base.login_title, 100) || DEFAULT_LANDING_CONFIG.login_title,
+    login_subtitle: sanitizeText(obj.login_subtitle, base.login_subtitle, 240),
+    register_title: sanitizeText(obj.register_title, base.register_title, 100) || DEFAULT_LANDING_CONFIG.register_title,
+    register_subtitle: sanitizeText(obj.register_subtitle, base.register_subtitle, 240),
+    setup_title: sanitizeText(obj.setup_title, base.setup_title, 100) || DEFAULT_LANDING_CONFIG.setup_title,
+    setup_subtitle: sanitizeText(obj.setup_subtitle, base.setup_subtitle, 320),
+    developer_name: sanitizeText(obj.developer_name, base.developer_name, 100),
+    developer_role: sanitizeText(obj.developer_role, base.developer_role, 120),
+    developer_contact: sanitizeText(obj.developer_contact, base.developer_contact, 120),
+    developer_bio: sanitizeText(obj.developer_bio, base.developer_bio, 300),
+    developer_photo_url: sanitizeImageUrl(obj.developer_photo_url, base.developer_photo_url),
+    footer_note: sanitizeText(obj.footer_note, base.footer_note, 200),
   };
 }
 
@@ -112,6 +193,7 @@ export function getDb(): DatabaseSchema {
           ...base.school_profile,
           ...(parsed.school_profile ?? {}),
         },
+        landing_config: sanitizeLandingConfig(parsed.landing_config, base.landing_config),
       };
       return cachedDb;
     }
@@ -213,5 +295,6 @@ export function buildWorkspaceSnapshot(db: DatabaseSchema, user: PublicUser): Wo
     rpm_dokumen: filterOwned(db.rpm_dokumen),
     jadwal_mengajar: filterOwned(db.jadwal_mengajar),
     school_profile: db.school_profile,
+    landing_config: db.landing_config,
   };
 }

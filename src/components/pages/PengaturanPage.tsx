@@ -3,7 +3,6 @@ import { AlertCircle, CheckCircle2, Save, Trash2 } from 'lucide-react';
 import { apiRequest, ApiError } from '../../lib/api';
 import type { AiStatus, PublicUser, WorkspaceSnapshot } from '../../types/domain';
 import { PrintHeaderF4, PrintSignatureF4 } from '../common/PrintShellF4';
-import { QuickAddMapel } from '../common/QuickAddMapel';
 
 interface PengaturanPageProps {
   readonly currentUser: PublicUser;
@@ -212,28 +211,22 @@ export function PengaturanPage({
           </div>
         </div>
 
-        {/* Bagian Daftar & Tambah Mata Pelajaran (mudah diakses guru & admin) */}
+        {/* Bagian Daftar Mata Pelajaran (baca saja di Pengaturan; penambahan di Panel Admin) */}
         <div className="mt-6 rounded-xl border border-slate-200 p-5">
-          <div className="no-print flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="text-sm font-bold text-slate-900">
-                Daftar Mata Pelajaran ({workspace.mata_pelajaran.length})
-              </h2>
-              <p className="mt-0.5 text-xs text-slate-600">
-                Guru dan Admin dapat menambahkan mata pelajaran baru untuk digunakan pada
-                CP–TP–ATP, Promes, RPM, dan Jadwal Pembelajaran.
-              </p>
-            </div>
-            <QuickAddMapel
-              onCreated={async () => {
-                await onRefreshWorkspace();
-              }}
-            />
+          <div className="no-print">
+            <h2 className="text-sm font-bold text-slate-900">
+              Daftar Mata Pelajaran ({workspace.mata_pelajaran.length})
+            </h2>
+            <p className="mt-0.5 text-xs text-slate-600">
+              Daftar mata pelajaran aktif di sekolah. Untuk menambah mata pelajaran baru,
+              gunakan menu <strong>Panel Admin → Master Data</strong>.
+            </p>
           </div>
 
           {workspace.mata_pelajaran.length === 0 ? (
             <p className="mt-4 text-xs text-slate-500">
-              Belum ada mata pelajaran. Klik tombol <strong>+ Tambah Mapel</strong> di atas.
+              Belum ada mata pelajaran. Admin dapat menambahkannya melalui menu{' '}
+              <strong>Panel Admin → Master Data</strong>.
             </p>
           ) : (
             <div className="mt-4 overflow-x-auto">

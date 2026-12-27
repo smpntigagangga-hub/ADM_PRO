@@ -5,15 +5,22 @@ import {
   Clock,
   LogOut,
   ShieldCheck,
+  UserCircle2,
   UserPlus,
 } from 'lucide-react';
 import deskPhoto from '../../assets/images/adm_pro_desk_photo_1798356510967.jpg';
 import { apiRequest, ApiError } from '../../lib/api';
-import type { AuthSetupStatus, PublicUser } from '../../types/domain';
+import { LANDING_THEMES } from '../../lib/landingThemes';
+import type {
+  AuthSetupStatus,
+  LandingPageConfig,
+  PublicUser,
+} from '../../types/domain';
 import { BrandLogo } from '../common/BrandLogo';
 
 interface AuthPageProps {
   readonly setupStatus: AuthSetupStatus;
+  readonly landingConfig: LandingPageConfig;
   readonly onAuthenticated: (token: string, user: PublicUser) => void;
   readonly pendingUser: PublicUser | null;
   readonly onLogout: () => void;
@@ -34,6 +41,7 @@ function getInitialAuthMode(): AuthMode {
 
 export function AuthPage({
   setupStatus,
+  landingConfig,
   onAuthenticated,
   pendingUser,
   onLogout,
@@ -176,37 +184,63 @@ export function AuthPage({
     ? showRegisterDuringSetup
     : mode === 'register';
 
+  const themeStyle = LANDING_THEMES[landingConfig.theme] ?? LANDING_THEMES.ocean;
+  const bannerImage = landingConfig.banner_url || deskPhoto;
+  const hasDeveloperInfo = Boolean(
+    landingConfig.developer_name ||
+      landingConfig.developer_role ||
+      landingConfig.developer_contact ||
+      landingConfig.developer_bio
+  );
+
   return (
     <div className="min-h-screen bg-slate-50 px-4 py-8 sm:py-12">
       <div className="mx-auto grid max-w-5xl items-stretch overflow-hidden rounded-3xl border border-slate-200/90 bg-white shadow-xs lg:grid-cols-12">
-        {/* Panel Kiri: Identitas & Ilustrasi */}
-        <div className="flex flex-col justify-between bg-gradient-to-br from-sky-600 via-teal-600 to-emerald-600 p-8 text-white lg:col-span-5">
+        {/* Panel Kiri: Identitas & Ilustrasi (dapat dikustom Admin) */}
+        <div
+          className={`flex flex-col justify-between bg-gradient-to-br ${themeStyle.gradientClass} p-8 text-white lg:col-span-5`}
+        >
           <div>
             <div className="inline-flex items-center gap-2.5 rounded-2xl bg-white/15 px-3.5 py-2 backdrop-blur-xs">
-              <span className="text-base font-bold tracking-tight">ADM_PRO</span>
+              {landingConfig.logo_url ? (
+                <img
+                  src={landingConfig.logo_url}
+                  alt={`Logo ${landingConfig.brand_title}`}
+                  referrerPolicy="no-referrer"
+                  className="h-7 w-7 rounded-lg bg-white/95 object-contain p-0.5"
+                />
+              ) : null}
+              <span className="text-base font-bold tracking-tight">
+                {landingConfig.brand_title}
+              </span>
             </div>
             <h1 className="mt-6 text-2xl font-bold leading-snug tracking-tight text-balance sm:text-3xl">
-              Administrasi Guru Profesional
+              {landingConfig.hero_title}
             </h1>
-            <p className="mt-3 text-sm leading-relaxed text-sky-50">
-              Platform perencanaan kurikulum, kalender pendidikan, minggu efektif,
-              CP–TP–ATP, Promes, dan RPM siap cetak F4 dengan dukungan AI DeepSeek.
-            </p>
-            <ul className="mt-6 space-y-2.5 text-sm text-sky-50">
-              <li>• Pendaftaran guru manual tanpa akun Google</li>
-              <li>• Akses diaktifkan setelah disetujui oleh Admin</li>
-              <li>• Seluruh dokumen siap cetak ukuran kertas F4</li>
-            </ul>
+            {landingConfig.hero_subtitle ? (
+              <p className="mt-3 text-sm leading-relaxed text-white/90">
+                {landingConfig.hero_subtitle}
+              </p>
+            ) : null}
+            {landingConfig.highlights.length > 0 ? (
+              <ul className="mt-6 space-y-2.5 text-sm text-white/95">
+                {landingConfig.highlights.map((item, idx) => (
+                  <li key={`hl-${idx}`}>• {item}</li>
+                ))}
+              </ul>
+            ) : null}
           </div>
 
-          <div className="mt-8 overflow-hidden rounded-2xl border border-white/20">
-            <img
-              src={deskPhoto}
-              alt="Meja kerja guru dengan buku catatan warna-warni"
-              referrerPolicy="no-referrer"
-              className="h-36 w-full object-cover"
-            />
-          </div>
+          {landingConfig.show_banner ? (
+            <div className="mt-8 overflow-hidden rounded-2xl border border-white/20">
+              <img
+                src={bannerImage}
+                alt="Banner halaman depan"
+                referrerPolicy="no-referrer"
+                className="h-36 w-full object-cover"
+              />
+            </div>
+          ) : null}
         </div>
 
         {/* Panel Kanan: Form Setup Admin Pertama / Login / Daftar Guru */}
@@ -240,12 +274,10 @@ export function AuthPage({
               </div>
 
               <h2 className="mt-5 text-2xl font-bold tracking-tight text-slate-900">
-                Buat Akun Admin Utama
+                {landingConfig.setup_title}
               </h2>
               <p className="mt-1.5 text-sm leading-relaxed text-slate-600">
-                Belum ada akun Admin yang terdaftar. Buat akun Admin pertama Anda untuk
-                mengelola persetujuan guru dan master data sekolah. Formulir ini otomatis
-                terkunci setelah Admin dibuat.
+                {landingConfig.setup_subtitle}
               </p>
 
               {successMessage ? (
@@ -321,7 +353,7 @@ export function AuthPage({
                 <button
                   type="submit"
                   disabled={isSubmitting}
-                  className="w-full rounded-xl bg-sky-600 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-sky-700 disabled:opacity-60"
+                  className={`w-full rounded-xl px-5 py-2.5 text-sm font-semibold text-white transition-colors disabled:opacity-60 ${themeStyle.primaryButtonClass}`}
                 >
                   {isSubmitting ? 'Menyimpan...' : 'Buat Akun Admin & Masuk'}
                 </button>
@@ -378,12 +410,12 @@ export function AuthPage({
               </div>
 
               <h2 className="mt-5 text-2xl font-bold tracking-tight text-slate-900">
-                {isRegisterView ? 'Pendaftaran Akun Guru' : 'Masuk ke ADM_PRO'}
+                {isRegisterView ? landingConfig.register_title : landingConfig.login_title}
               </h2>
               <p className="mt-1 text-sm text-slate-600">
                 {isRegisterView
-                  ? 'Daftar secara manual tanpa akun Google. Akun akan aktif setelah disetujui Admin.'
-                  : 'Gunakan email dan password yang telah terdaftar.'}
+                  ? landingConfig.register_subtitle
+                  : landingConfig.login_subtitle}
               </p>
 
               {isRegisterView && setupStatus.needsAdminSetup ? (
@@ -439,7 +471,7 @@ export function AuthPage({
                   <button
                     type="submit"
                     disabled={isSubmitting}
-                    className="w-full rounded-xl bg-sky-600 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-sky-700 disabled:opacity-60"
+                    className={`w-full rounded-xl px-5 py-2.5 text-sm font-semibold text-white transition-colors disabled:opacity-60 ${themeStyle.primaryButtonClass}`}
                   >
                     {isSubmitting ? 'Memeriksa...' : 'Masuk'}
                   </button>
@@ -541,6 +573,46 @@ export function AuthPage({
               )}
             </div>
           )}
+          {hasDeveloperInfo || landingConfig.footer_note ? (
+            <div className="mt-8 border-t border-slate-100 pt-5">
+              {hasDeveloperInfo ? (
+                <div className="flex items-start gap-3">
+                  {landingConfig.developer_photo_url ? (
+                    <img
+                      src={landingConfig.developer_photo_url}
+                      alt={landingConfig.developer_name || 'Profil pengembang'}
+                      referrerPolicy="no-referrer"
+                      className="h-11 w-11 shrink-0 rounded-full border border-slate-200 object-cover"
+                    />
+                  ) : (
+                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-500">
+                      <UserCircle2 className="h-6 w-6" aria-hidden="true" />
+                    </div>
+                  )}
+                  <div className="min-w-0 text-xs">
+                    <p className="font-bold text-slate-900">
+                      {landingConfig.developer_name || 'Pengembang Aplikasi'}
+                    </p>
+                    {landingConfig.developer_role || landingConfig.developer_contact ? (
+                      <p className="mt-0.5 text-slate-600">
+                        {[landingConfig.developer_role, landingConfig.developer_contact]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </p>
+                    ) : null}
+                    {landingConfig.developer_bio ? (
+                      <p className="mt-1 leading-relaxed text-slate-500">
+                        {landingConfig.developer_bio}
+                      </p>
+                    ) : null}
+                  </div>
+                </div>
+              ) : null}
+              {landingConfig.footer_note ? (
+                <p className="mt-3 text-xs text-slate-500">{landingConfig.footer_note}</p>
+              ) : null}
+            </div>
+          ) : null}
         </div>
       </div>
     </div>

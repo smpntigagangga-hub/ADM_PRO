@@ -24,17 +24,19 @@ import {
   generateId,
   getDb,
   recalculateMingguKalender,
+  sanitizeLandingConfig,
   saveDb,
   toPublicUser,
   type StoredUser,
 } from './server/store.ts';
-import type {
-  FaseKurikulum,
-  HariBelajar,
-  KalenderKategori,
-  PublicUser,
-  SemesterJenis,
-  UserStatus,
+import {
+  DEFAULT_LANDING_CONFIG,
+  type FaseKurikulum,
+  type HariBelajar,
+  type KalenderKategori,
+  type PublicUser,
+  type SemesterJenis,
+  type UserStatus,
 } from './src/types/domain.ts';
 
 interface AuthenticatedRequest extends Request {
@@ -163,6 +165,12 @@ async function startServer() {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     next();
+  });
+
+  // --- PUBLIC LANDING CONFIG (Branding halaman Login/Daftar) ---
+  app.get('/api/public/landing-config', (_req, res) => {
+    const db = getDb();
+    res.json({ landing_config: db.landing_config });
   });
 
   // --- AUTH & FIRST-RUN ADMIN SETUP ---
@@ -367,6 +375,24 @@ async function startServer() {
 
     saveDb(db);
     res.json({ user: toPublicUser(target) });
+  });
+
+  // --- ADMIN: KELOLA HALAMAN DEPAN (LOGIN / DAFTAR) ---
+  app.put('/api/admin/landing-config', requireAdmin, (req, res) => {
+    const db = getDb();
+    db.landing_config = sanitizeLandingConfig(req.body, db.landing_config);
+    saveDb(db);
+    res.json({ landing_config: db.landing_config });
+  });
+
+  app.post('/api/admin/landing-config/reset', requireAdmin, (_req, res) => {
+    const db = getDb();
+    db.landing_config = {
+      ...DEFAULT_LANDING_CONFIG,
+      highlights: [...DEFAULT_LANDING_CONFIG.highlights],
+    };
+    saveDb(db);
+    res.json({ landing_config: db.landing_config });
   });
 
   // --- WORKSPACE SNAPSHOT ---
@@ -1355,7 +1381,7 @@ async function startServer() {
   app.post('/api/ai/analyze-calendar', requireApproved, async (req, res) => {
     const text = cleanText(req.body?.text, 25000);
     const tahunAjaran = cleanText(req.body?.tahun_ajaran, 30);
-    const semesterLabel = cleanText(req.body?.semester_label, 40);
+    const semesterLabel = cleanText(req.body?.semester_label, 80);
 
     if (text.length < 20) {
       res.status(400).json({ error: 'Isi teks Kalender Pendidikan minimal 20 karakter.' });
@@ -1368,7 +1394,7 @@ async function startServer() {
           {
             role: 'system',
             content:
-              'Anda adalah analis Kalender Pendidikan Indonesia. Ekstrak seluruh agenda penting ke dalam JSON valid berbentuk {"events":[{"judul":"...","tanggal_mulai":"YYYY-MM-DD","tanggal_selesai":"YYYY-MM-DD","kategori":"libur_nasional|libur_semester|asesmen|kegiatan_sekolah","is_efektif":false}]}. Pastikan menangkap: permulaan tahun ajaran & MPLS, asesmen sumatif/PTS/ASTS/PAS/ASAS/ujian sekolah/pembagian rapor, libur semester, libur nasional, libur keagamaan, dan libur khusus daerah. Hanya kembalikan JSON.',
+              'Anda adalah analis Kalender Pendidikan Indonesia. Konversikan seluruh tanggal berbahasa Indonesia (contoh: "13–15 Juli 2026" menjadi "2026-07-13" s.d. "2026-07-15") ke JSON valid berbentuk {"events":[{"judul":"...","tanggal_mulai":"YYYY-MM-DD","tanggal_selesai":"YYYY-MM-DD","kategori":"libur_nasional|libur_semester|asesmen|kegiatan_sekolah","is_efektif":false}]}. Pastikan menangkap: permulaan tahun ajaran & MPLS, asesmen sumatif/PTS/ASTS/PAS/ASAS/ujian sekolah/pembagian rapor, libur semester, libur nasional, libur keagamaan, dan libur khusus daerah. Hanya kembalikan JSON.',
           },
           {
             role: 'user',

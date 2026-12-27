@@ -177,6 +177,61 @@ export interface SchoolProfile {
   readonly tanggal_ttd: string;
 }
 
+export type LandingThemeKey = 'ocean' | 'indigo' | 'emerald' | 'sunset';
+
+export interface LandingPageConfig {
+  readonly brand_title: string;
+  readonly hero_title: string;
+  readonly hero_subtitle: string;
+  readonly highlights: readonly string[];
+  readonly logo_url: string;
+  readonly banner_url: string;
+  readonly show_banner: boolean;
+  readonly theme: LandingThemeKey;
+  readonly login_title: string;
+  readonly login_subtitle: string;
+  readonly register_title: string;
+  readonly register_subtitle: string;
+  readonly setup_title: string;
+  readonly setup_subtitle: string;
+  readonly developer_name: string;
+  readonly developer_role: string;
+  readonly developer_contact: string;
+  readonly developer_bio: string;
+  readonly developer_photo_url: string;
+  readonly footer_note: string;
+}
+
+export const DEFAULT_LANDING_CONFIG: LandingPageConfig = {
+  brand_title: 'ADM_PRO',
+  hero_title: 'Administrasi Guru Profesional',
+  hero_subtitle:
+    'Platform perencanaan kurikulum, kalender pendidikan, minggu efektif, CP–TP–ATP, Promes, dan RPM siap cetak F4 dengan dukungan AI DeepSeek.',
+  highlights: [
+    'Pendaftaran guru manual tanpa akun Google',
+    'Akses diaktifkan setelah disetujui oleh Admin',
+    'Seluruh dokumen siap cetak ukuran kertas F4',
+  ],
+  logo_url: '',
+  banner_url: '',
+  show_banner: true,
+  theme: 'ocean',
+  login_title: 'Masuk ke ADM_PRO',
+  login_subtitle: 'Gunakan email dan password yang telah terdaftar.',
+  register_title: 'Pendaftaran Akun Guru',
+  register_subtitle:
+    'Daftar secara manual tanpa akun Google. Akun akan aktif setelah disetujui Admin.',
+  setup_title: 'Buat Akun Admin Utama',
+  setup_subtitle:
+    'Belum ada akun Admin yang terdaftar. Buat akun Admin pertama Anda untuk mengelola persetujuan guru dan master data sekolah. Formulir ini otomatis terkunci setelah Admin dibuat.',
+  developer_name: '',
+  developer_role: '',
+  developer_contact: '',
+  developer_bio: '',
+  developer_photo_url: '',
+  footer_note: '',
+};
+
 export interface WorkspaceSnapshot {
   readonly tahun_ajaran: readonly TahunAjaran[];
   readonly semester: readonly Semester[];
@@ -192,6 +247,7 @@ export interface WorkspaceSnapshot {
   readonly rpm_dokumen: readonly RpmDokumen[];
   readonly jadwal_mengajar: readonly JadwalMengajar[];
   readonly school_profile: SchoolProfile;
+  readonly landing_config: LandingPageConfig;
 }
 
 export interface AiStatus {

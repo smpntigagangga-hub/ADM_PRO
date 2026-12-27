@@ -13,11 +13,13 @@ import { PromesPage } from './components/pages/PromesPage';
 import { RpmPage } from './components/pages/RpmPage';
 import { findModuleById } from './data/modules';
 import { apiRequest, setAuthToken } from './lib/api';
-import type {
-  AiStatus,
-  AuthSetupStatus,
-  PublicUser,
-  WorkspaceSnapshot,
+import {
+  DEFAULT_LANDING_CONFIG,
+  type AiStatus,
+  type AuthSetupStatus,
+  type LandingPageConfig,
+  type PublicUser,
+  type WorkspaceSnapshot,
 } from './types/domain';
 import type { ModuleId } from './types/navigation';
 
@@ -32,13 +34,24 @@ export function App() {
   const [currentUser, setCurrentUser] = useState<PublicUser | null>(null);
   const [workspace, setWorkspace] = useState<WorkspaceSnapshot | null>(null);
   const [aiStatus, setAiStatus] = useState<AiStatus>(DEFAULT_AI_STATUS);
+  const [landingConfig, setLandingConfig] = useState<LandingPageConfig>(
+    DEFAULT_LANDING_CONFIG
+  );
   const [activeModule, setActiveModule] = useState<ModuleId>('dashboard');
   const [isLoading, setIsLoading] = useState(true);
 
   const loadSetupStatus = useCallback(async () => {
     try {
-      const status = await apiRequest<AuthSetupStatus>('/api/auth/setup-status');
+      const [status, landingRes] = await Promise.all([
+        apiRequest<AuthSetupStatus>('/api/auth/setup-status'),
+        apiRequest<{ landing_config: LandingPageConfig }>(
+          '/api/public/landing-config'
+        ).catch(() => null),
+      ]);
       setSetupStatus(status);
+      if (landingRes?.landing_config) {
+        setLandingConfig(landingRes.landing_config);
+      }
     } finally {
       setIsLoading(false);
     }
@@ -51,6 +64,9 @@ export function App() {
     }>('/api/workspace');
     setWorkspace(res.workspace);
     setAiStatus(res.ai);
+    if (res.workspace.landing_config) {
+      setLandingConfig(res.workspace.landing_config);
+    }
   }, []);
 
   useEffect(() => {
@@ -98,6 +114,7 @@ export function App() {
     return (
       <AuthPage
         setupStatus={setupStatus}
+        landingConfig={landingConfig}
         onAuthenticated={(token, user) => void handleAuthenticated(token, user)}
         pendingUser={null}
         onLogout={() => void handleLogout()}
@@ -110,6 +127,7 @@ export function App() {
     return (
       <AuthPage
         setupStatus={setupStatus}
+        landingConfig={landingConfig}
         onAuthenticated={(token, user) => void handleAuthenticated(token, user)}
         pendingUser={currentUser}
         onLogout={() => void handleLogout()}
@@ -205,6 +223,7 @@ export function App() {
           currentUser={currentUser}
           workspace={workspace}
           onRefreshWorkspace={loadWorkspace}
+          onLandingConfigSaved={setLandingConfig}
         />
       ) : null}
 

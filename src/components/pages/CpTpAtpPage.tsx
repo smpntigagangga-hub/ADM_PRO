@@ -239,7 +239,7 @@ export function CpTpAtpPage({
         ) : null}
 
         {/* Langkah 1: Input Elemen + CP + Materi Esensial */}
-        <form onSubmit={handleAddCp} className="rounded-xl border border-slate-200 p-5">
+        <div className="space-y-3 rounded-xl border border-slate-200 p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-sm font-bold text-indigo-800">
               Langkah 1 — Input Elemen, CP, dan Materi Esensial
@@ -251,64 +251,66 @@ export function CpTpAtpPage({
               }}
             />
           </div>
-          <div className="mt-3 grid gap-3 sm:grid-cols-3">
-            <select
-              required
-              value={mapelId}
-              onChange={(e) => setMapelId(e.target.value)}
-              className="rounded-xl border border-slate-300 px-3 py-2 text-xs"
-            >
-              <option value="">Pilih Mata Pelajaran</option>
-              {workspace.mata_pelajaran.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.kode} — {m.nama}
-                </option>
-              ))}
-            </select>
-            <select
-              value={fase}
-              onChange={(e) => setFase(e.target.value as FaseKurikulum)}
-              className="rounded-xl border border-slate-300 px-3 py-2 text-xs"
-            >
-              {FASE_OPTIONS.map((f) => (
-                <option key={f} value={f}>
-                  Fase {f}
-                </option>
-              ))}
-            </select>
+          <form onSubmit={handleAddCp}>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <select
+                required
+                value={mapelId}
+                onChange={(e) => setMapelId(e.target.value)}
+                className="rounded-xl border border-slate-300 px-3 py-2 text-xs"
+              >
+                <option value="">Pilih Mata Pelajaran</option>
+                {workspace.mata_pelajaran.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.kode} — {m.nama}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={fase}
+                onChange={(e) => setFase(e.target.value as FaseKurikulum)}
+                className="rounded-xl border border-slate-300 px-3 py-2 text-xs"
+              >
+                {FASE_OPTIONS.map((f) => (
+                  <option key={f} value={f}>
+                    Fase {f}
+                  </option>
+                ))}
+              </select>
+              <input
+                type="text"
+                required
+                value={elemen}
+                onChange={(e) => setElemen(e.target.value)}
+                placeholder="Elemen (mis. Pemahaman IPA)"
+                className="rounded-xl border border-slate-300 px-3 py-2 text-xs"
+              />
+            </div>
             <input
               type="text"
-              required
-              value={elemen}
-              onChange={(e) => setElemen(e.target.value)}
-              placeholder="Elemen (mis. Pemahaman IPA)"
-              className="rounded-xl border border-slate-300 px-3 py-2 text-xs"
+              value={materiEsensial}
+              onChange={(e) => setMateriEsensial(e.target.value)}
+              placeholder="Materi Esensial (kata kunci pokok, pisahkan dengan koma)"
+              className="mt-3 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
             />
-          </div>
-          <input
-            type="text"
-            value={materiEsensial}
-            onChange={(e) => setMateriEsensial(e.target.value)}
-            placeholder="Materi Esensial (kata kunci pokok, pisahkan dengan koma)"
-            className="mt-3 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
-          />
-          <textarea
-            required
-            rows={3}
-            value={cpDeskripsi}
-            onChange={(e) => setCpDeskripsi(e.target.value)}
-            placeholder="Deskripsi resmi Capaian Pembelajaran (CP)..."
-            className="mt-3 w-full rounded-xl border border-slate-300 p-3 text-xs"
-          />
-          <button
-            type="submit"
-            disabled={!mapelId}
-            className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
-          >
-            <Plus className="h-4 w-4" />
-            <span>Simpan CP</span>
-          </button>
-        </form>
+            <textarea
+              required
+              rows={3}
+              value={cpDeskripsi}
+              onChange={(e) => setCpDeskripsi(e.target.value)}
+              placeholder="Deskripsi resmi Capaian Pembelajaran (CP)..."
+              className="mt-3 w-full rounded-xl border border-slate-300 p-3 text-xs"
+            />
+            <button
+              type="submit"
+              disabled={!mapelId}
+              className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+            >
+              <Plus className="h-4 w-4" />
+              <span>Simpan CP</span>
+            </button>
+          </form>
+        </div>
 
         {/* Langkah 2: Input TP */}
         <form onSubmit={handleAddTp} className="rounded-xl border border-slate-200 p-5">
