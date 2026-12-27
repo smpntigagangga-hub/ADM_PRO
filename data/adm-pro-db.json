@@ -1,0 +1,25 @@
+{
+  "users": [],
+  "tahun_ajaran": [],
+  "semester": [],
+  "mata_pelajaran": [],
+  "kelas_fase": [],
+  "kalender_event": [],
+  "minggu_kalender": [],
+  "cp": [],
+  "tp": [],
+  "atp": [],
+  "pengaturan_mapel_kelas": [],
+  "promes_distribusi": [],
+  "rpm_dokumen": [],
+  "jadwal_mengajar": [],
+  "school_profile": {
+    "nama_sekolah": "",
+    "npsn": "",
+    "alamat": "",
+    "kepala_sekolah": "",
+    "nip_kepala_sekolah": "",
+    "kota_ttd": "",
+    "tanggal_ttd": ""
+  }
+}
