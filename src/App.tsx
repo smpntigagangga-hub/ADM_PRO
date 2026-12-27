@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { onAuthStateChanged, signOut, type User as FirebaseUser } from 'firebase/auth';
 import { AppShell } from './components/layout/AppShell';
 import { AdminPanelPage } from './components/pages/AdminPanelPage';
 import { AiAssistantPage } from './components/pages/AiAssistantPage';
@@ -12,11 +13,21 @@ import { PengaturanPage } from './components/pages/PengaturanPage';
 import { PromesPage } from './components/pages/PromesPage';
 import { RpmPage } from './components/pages/RpmPage';
 import { findModuleById } from './data/modules';
-import { apiRequest, setAuthToken } from './lib/api';
+import { apiRequest } from './lib/api';
+import {
+  BOOTSTRAPPED_ADMIN_EMAIL,
+  auth,
+  formatFriendlyFirestoreError,
+} from './lib/firebase';
+import {
+  ensureBootstrappedAdminProfile,
+  getLandingConfig,
+  getUserProfile,
+  loadWorkspaceSnapshot,
+} from './lib/firestoreStore';
 import {
   DEFAULT_LANDING_CONFIG,
   type AiStatus,
-  type AuthSetupStatus,
   type LandingPageConfig,
   type PublicUser,
   type WorkspaceSnapshot,
@@ -30,7 +41,7 @@ const DEFAULT_AI_STATUS: AiStatus = {
 };
 
 export function App() {
-  const [setupStatus, setSetupStatus] = useState<AuthSetupStatus | null>(null);
+  const [authReady, setAuthReady] = useState(false);
   const [currentUser, setCurrentUser] = useState<PublicUser | null>(null);
   const [workspace, setWorkspace] = useState<WorkspaceSnapshot | null>(null);
   const [aiStatus, setAiStatus] = useState<AiStatus>(DEFAULT_AI_STATUS);
@@ -38,61 +49,127 @@ export function App() {
     DEFAULT_LANDING_CONFIG
   );
   const [activeModule, setActiveModule] = useState<ModuleId>('dashboard');
-  const [isLoading, setIsLoading] = useState(true);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [isLoadingWorkspace, setIsLoadingWorkspace] = useState(false);
 
-  const loadSetupStatus = useCallback(async () => {
+  const loadAiStatus = useCallback(async () => {
     try {
-      const [status, landingRes] = await Promise.all([
-        apiRequest<AuthSetupStatus>('/api/auth/setup-status'),
-        apiRequest<{ landing_config: LandingPageConfig }>(
-          '/api/public/landing-config'
-        ).catch(() => null),
-      ]);
-      setSetupStatus(status);
-      if (landingRes?.landing_config) {
-        setLandingConfig(landingRes.landing_config);
+      const res = await apiRequest<AiStatus>('/api/ai/status');
+      setAiStatus(res);
+    } catch {
+      setAiStatus(DEFAULT_AI_STATUS);
+    }
+  }, []);
+
+  const loadWorkspaceForUser = useCallback(
+    async (user: PublicUser) => {
+      setIsLoadingWorkspace(true);
+      try {
+        const snapshot = await loadWorkspaceSnapshot(user);
+        setWorkspace(snapshot);
+        setLandingConfig(snapshot.landing_config);
+        void loadAiStatus();
+      } catch (err) {
+        setAuthError(formatFriendlyFirestoreError(err));
+      } finally {
+        setIsLoadingWorkspace(false);
       }
-    } finally {
-      setIsLoading(false);
-    }
-  }, []);
+    },
+    [loadAiStatus]
+  );
 
-  const loadWorkspace = useCallback(async () => {
-    const res = await apiRequest<{
-      workspace: WorkspaceSnapshot;
-      ai: AiStatus;
-    }>('/api/workspace');
-    setWorkspace(res.workspace);
-    setAiStatus(res.ai);
-    if (res.workspace.landing_config) {
-      setLandingConfig(res.workspace.landing_config);
-    }
-  }, []);
+  const handleRefreshWorkspace = useCallback(async () => {
+    if (!currentUser) return;
+    await loadWorkspaceForUser(currentUser);
+  }, [currentUser, loadWorkspaceForUser]);
 
+  // Muat konfigurasi halaman depan publik tanpa perlu login
   useEffect(() => {
-    void loadSetupStatus();
-  }, [loadSetupStatus]);
+    let active = true;
+    void getLandingConfig().then((cfg) => {
+      if (active) setLandingConfig(cfg);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
-  const handleAuthenticated = async (token: string, user: PublicUser) => {
-    setAuthToken(token);
-    setCurrentUser(user);
-    setSetupStatus({ needsAdminSetup: false, envAdminConfigured: false });
-    if (user.role === 'admin' || user.status === 'approved') {
-      await loadWorkspace();
-    }
-  };
+  // Gate kesiapan Firebase Auth (onAuthStateChanged)
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, (fbUser: FirebaseUser | null) => {
+      void (async () => {
+        setAuthError(null);
+        if (!fbUser) {
+          setCurrentUser(null);
+          setWorkspace(null);
+          setAuthReady(true);
+          return;
+        }
+
+        try {
+          const isBootstrappedAdmin =
+            fbUser.emailVerified &&
+            (fbUser.email ?? '').toLowerCase() ===
+              BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase();
+
+          let profile = await getUserProfile(fbUser.uid);
+
+          if (isBootstrappedAdmin) {
+            profile = await ensureBootstrappedAdminProfile(fbUser);
+          }
+
+          if (!profile) {
+            // Pengguna baru sedang menyelesaikan pendaftaran di AuthPage atau belum memiliki profil
+            setCurrentUser(null);
+            setWorkspace(null);
+            setAuthReady(true);
+            return;
+          }
+
+          setCurrentUser(profile);
+          if (profile.role === 'admin' || profile.status === 'approved') {
+            await loadWorkspaceForUser(profile);
+          } else {
+            setWorkspace(null);
+          }
+        } catch (err) {
+          setAuthError(formatFriendlyFirestoreError(err));
+          setCurrentUser(null);
+          setWorkspace(null);
+        } finally {
+          setAuthReady(true);
+        }
+      })();
+    });
+
+    return unsubscribe;
+  }, [loadWorkspaceForUser]);
+
+  const handleUserProfileReady = useCallback(
+    async (user: PublicUser) => {
+      setAuthError(null);
+      setCurrentUser(user);
+      if (user.role === 'admin' || user.status === 'approved') {
+        await loadWorkspaceForUser(user);
+      } else {
+        setWorkspace(null);
+      }
+    },
+    [loadWorkspaceForUser]
+  );
 
   const handleLogout = async () => {
     try {
-      await apiRequest('/api/auth/logout', { method: 'POST' });
+      await signOut(auth);
     } catch {
-      // Abaikan error jaringan saat keluar
+      // Abaikan error keluar
     }
-    setAuthToken(null);
     setCurrentUser(null);
     setWorkspace(null);
+    setAuthError(null);
     setActiveModule('dashboard');
-    await loadSetupStatus();
+    const cfg = await getLandingConfig();
+    setLandingConfig(cfg);
   };
 
   const handleSelectModule = (id: ModuleId) => {
@@ -101,7 +178,7 @@ export function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  if (isLoading || !setupStatus) {
+  if (!authReady) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-slate-50 text-sm text-slate-600">
         Memuat ADM_PRO...
@@ -109,13 +186,13 @@ export function App() {
     );
   }
 
-  // Belum login
+  // Belum login atau belum punya profil guru
   if (!currentUser) {
     return (
       <AuthPage
-        setupStatus={setupStatus}
         landingConfig={landingConfig}
-        onAuthenticated={(token, user) => void handleAuthenticated(token, user)}
+        externalError={authError}
+        onUserReady={(user) => void handleUserProfileReady(user)}
         pendingUser={null}
         onLogout={() => void handleLogout()}
       />
@@ -126,19 +203,45 @@ export function App() {
   if (currentUser.role !== 'admin' && currentUser.status !== 'approved') {
     return (
       <AuthPage
-        setupStatus={setupStatus}
         landingConfig={landingConfig}
-        onAuthenticated={(token, user) => void handleAuthenticated(token, user)}
+        externalError={authError}
+        onUserReady={(user) => void handleUserProfileReady(user)}
         pendingUser={currentUser}
         onLogout={() => void handleLogout()}
       />
     );
   }
 
-  if (!workspace) {
+  if (isLoadingWorkspace && !workspace) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-slate-50 text-sm text-slate-600">
         Menyiapkan ruang kerja ADM_PRO...
+      </div>
+    );
+  }
+
+  if (!workspace) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-slate-50 px-4 text-center">
+        <p className="max-w-md text-sm text-rose-700">
+          {authError || 'Gagal memuat data ruang kerja Firestore.'}
+        </p>
+        <div className="flex gap-2">
+          <button
+            type="button"
+            onClick={() => void handleRefreshWorkspace()}
+            className="rounded-xl bg-sky-600 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-700"
+          >
+            Coba Lagi
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleLogout()}
+            className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            Keluar
+          </button>
+        </div>
       </div>
     );
   }
@@ -168,7 +271,7 @@ export function App() {
           currentUser={currentUser}
           workspace={workspace}
           aiStatus={aiStatus}
-          onRefreshWorkspace={loadWorkspace}
+          onRefreshWorkspace={handleRefreshWorkspace}
         />
       ) : null}
 
@@ -181,7 +284,7 @@ export function App() {
           currentUser={currentUser}
           workspace={workspace}
           aiStatus={aiStatus}
-          onRefreshWorkspace={loadWorkspace}
+          onRefreshWorkspace={handleRefreshWorkspace}
         />
       ) : null}
 
@@ -189,7 +292,7 @@ export function App() {
         <PromesPage
           currentUser={currentUser}
           workspace={workspace}
-          onRefreshWorkspace={loadWorkspace}
+          onRefreshWorkspace={handleRefreshWorkspace}
         />
       ) : null}
 
@@ -198,7 +301,7 @@ export function App() {
           currentUser={currentUser}
           workspace={workspace}
           aiStatus={aiStatus}
-          onRefreshWorkspace={loadWorkspace}
+          onRefreshWorkspace={handleRefreshWorkspace}
         />
       ) : null}
 
@@ -206,7 +309,7 @@ export function App() {
         <JadwalPage
           currentUser={currentUser}
           workspace={workspace}
-          onRefreshWorkspace={loadWorkspace}
+          onRefreshWorkspace={handleRefreshWorkspace}
         />
       ) : null}
 
@@ -222,7 +325,7 @@ export function App() {
         <AdminPanelPage
           currentUser={currentUser}
           workspace={workspace}
-          onRefreshWorkspace={loadWorkspace}
+          onRefreshWorkspace={handleRefreshWorkspace}
           onLandingConfigSaved={setLandingConfig}
         />
       ) : null}
@@ -232,7 +335,7 @@ export function App() {
           currentUser={currentUser}
           workspace={workspace}
           aiStatus={aiStatus}
-          onRefreshWorkspace={loadWorkspace}
+          onRefreshWorkspace={handleRefreshWorkspace}
         />
       ) : null}
     </AppShell>

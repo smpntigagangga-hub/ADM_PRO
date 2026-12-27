@@ -1,18 +1,9 @@
+import { auth } from './firebase';
+
 /**
- * Utilitas pemanggilan API server ADM_PRO.
- * Token sesi disimpan hanya di memori JavaScript (bukan localStorage/sessionStorage)
- * demi keamanan sesi pengguna.
+ * Utilitas pemanggilan API server Express ADM_PRO (khusus pemrosesan file & AI DeepSeek).
+ * Menggunakan Firebase ID Token langsung dari sesi Firebase Auth aktif.
  */
-
-let bearerToken: string | null = null;
-
-export function setAuthToken(token: string | null): void {
-  bearerToken = token;
-}
-
-export function getAuthToken(): string | null {
-  return bearerToken;
-}
 
 export class ApiError extends Error {
   readonly status: number;
@@ -35,8 +26,11 @@ export async function apiRequest<T>(
   if (options.body !== undefined) {
     headers['Content-Type'] = 'application/json';
   }
-  if (bearerToken) {
-    headers.Authorization = `Bearer ${bearerToken}`;
+
+  const currentUser = auth.currentUser;
+  if (currentUser) {
+    const idToken = await currentUser.getIdToken();
+    headers.Authorization = `Bearer ${idToken}`;
   }
 
   const init: RequestInit = {
@@ -61,7 +55,10 @@ export async function apiRequest<T>(
 
   if (!response.ok) {
     const message =
-      data && typeof data === 'object' && 'error' in data && typeof (data as { error?: unknown }).error === 'string'
+      data &&
+      typeof data === 'object' &&
+      'error' in data &&
+      typeof (data as { error?: unknown }).error === 'string'
         ? (data as { error: string }).error
         : `Permintaan gagal (HTTP ${response.status}).`;
     throw new ApiError(message, response.status);

@@ -13,7 +13,23 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { apiRequest, ApiError } from '../../lib/api';
+import { formatFriendlyFirestoreError } from '../../lib/firebase';
+import {
+  approveTeacherUser,
+  createKelasFase,
+  createMataPelajaran,
+  createSemester,
+  createTahunAjaran,
+  deleteKelasFase,
+  deleteMataPelajaran,
+  deleteSemesterCascade,
+  deleteTahunAjaranCascade,
+  initSmpStructure,
+  listAllUsers,
+  rejectTeacherUser,
+} from '../../lib/firestoreStore';
+import { updateDoc, doc, serverTimestamp } from 'firebase/firestore';
+import { db } from '../../lib/firebase';
 import type {
   FaseKurikulum,
   LandingPageConfig,
@@ -83,10 +99,10 @@ export function AdminPanelPage({
   const loadUsers = useCallback(async () => {
     setLoadingUsers(true);
     try {
-      const res = await apiRequest<{ users: PublicUser[] }>('/api/admin/users');
-      setUsers(res.users);
+      const list = await listAllUsers();
+      setUsers(list);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Gagal memuat daftar guru.');
+      setError(formatFriendlyFirestoreError(err));
     } finally {
       setLoadingUsers(false);
     }
@@ -115,10 +131,19 @@ export function AdminPanelPage({
     setError(null);
     setMessage(null);
     try {
-      await apiRequest(`/api/admin/users/${userId}/status`, {
-        method: 'PATCH',
-        body: { status, rejection_reason: reason ?? '' },
-      });
+      if (status === 'approved') {
+        await approveTeacherUser(userId, currentUser.id);
+      } else if (status === 'rejected') {
+        await rejectTeacherUser(userId, reason ?? '');
+      } else {
+        await updateDoc(doc(db, 'users', userId), {
+          status: 'pending',
+          rejection_reason: null,
+          approved_at: null,
+          approved_by: null,
+          updatedAt: serverTimestamp(),
+        });
+      }
       setRejectingId(null);
       setRejectReason('');
       await loadUsers();
@@ -130,94 +155,119 @@ export function AdminPanelPage({
             : 'Status akun dikembalikan ke menunggu persetujuan.'
       );
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Gagal memperbarui status.');
+      setError(formatFriendlyFirestoreError(err));
     }
   };
 
   const handleAddTa = async (e: FormEvent) => {
     e.preventDefault();
     try {
-      await apiRequest('/api/master/tahun-ajaran', {
-        method: 'POST',
-        body: { nama: taNama, is_active: taActive },
-      });
+      await createTahunAjaran({ nama: taNama, is_active: taActive });
       setTaNama('');
       await onRefreshWorkspace();
       showFeedback('Tahun ajaran ditambahkan.');
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Gagal menambah tahun ajaran.');
+      setError(formatFriendlyFirestoreError(err));
     }
   };
 
   const handleAddSemester = async (e: FormEvent) => {
     e.preventDefault();
     try {
-      await apiRequest('/api/master/semester', {
-        method: 'POST',
-        body: {
+      await createSemester(
+        {
           tahun_ajaran_id: semTaId,
           jenis: semJenis,
           tanggal_mulai: semMulai,
           tanggal_selesai: semSelesai,
         },
-      });
+        { uid: currentUser.id, isAdmin: true }
+      );
       await onRefreshWorkspace();
       showFeedback('Semester ditambahkan dan minggu kalender otomatis dihitung.');
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Gagal menambah semester.');
+      setError(formatFriendlyFirestoreError(err));
     }
   };
 
   const handleAddMapel = async (e: FormEvent) => {
     e.preventDefault();
     try {
-      await apiRequest('/api/master/mata-pelajaran', {
-        method: 'POST',
-        body: { kode: mapelKode, nama: mapelNama },
-      });
+      await createMataPelajaran({ kode: mapelKode, nama: mapelNama });
       setMapelKode('');
       setMapelNama('');
       await onRefreshWorkspace();
       showFeedback('Mata pelajaran ditambahkan.');
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Gagal menambah mapel.');
+      setError(formatFriendlyFirestoreError(err));
     }
   };
 
   const handleAddKelas = async (e: FormEvent) => {
     e.preventDefault();
     try {
-      await apiRequest('/api/master/kelas-fase', {
-        method: 'POST',
-        body: { fase: kelasFase, tingkat: kelasTingkat, nama_kelas: kelasNama },
+      await createKelasFase({
+        fase: kelasFase,
+        tingkat: kelasTingkat,
+        nama_kelas: kelasNama,
       });
       setKelasNama('');
       await onRefreshWorkspace();
       showFeedback('Kelas / Fase ditambahkan.');
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Gagal menambah kelas.');
+      setError(formatFriendlyFirestoreError(err));
     }
   };
 
   const handleInitTemplate = async () => {
     try {
-      await apiRequest('/api/master/init-smp-structure', { method: 'POST' });
+      await initSmpStructure(workspace, currentUser.id);
       await onRefreshWorkspace();
       showFeedback(
-        'Struktur dasar SMP (Tahun Ajaran 2026/2027, Semester Ganjil/Genap, Kelas 7–9 Fase D, dan Mapel Umum) berhasil dibuat.'
+        'Struktur dasar SMP (Tahun Ajaran, Semester Ganjil/Genap, Kelas 7–9 Fase D, dan Mapel Umum) berhasil dibuat.'
       );
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Gagal menyiapkan struktur.');
+      setError(formatFriendlyFirestoreError(err));
     }
   };
 
-  const handleDeleteMaster = async (endpoint: string) => {
+  const handleDeleteTa = async (id: string) => {
     try {
-      await apiRequest(endpoint, { method: 'DELETE' });
+      await deleteTahunAjaranCascade(id, workspace);
       await onRefreshWorkspace();
-      showFeedback('Data berhasil dihapus.');
+      showFeedback('Tahun ajaran beserta semester terkait berhasil dihapus.');
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Gagal menghapus data.');
+      setError(formatFriendlyFirestoreError(err));
+    }
+  };
+
+  const handleDeleteSemester = async (id: string) => {
+    try {
+      await deleteSemesterCascade(id, workspace);
+      await onRefreshWorkspace();
+      showFeedback('Semester berhasil dihapus.');
+    } catch (err) {
+      setError(formatFriendlyFirestoreError(err));
+    }
+  };
+
+  const handleDeleteMapel = async (id: string) => {
+    try {
+      await deleteMataPelajaran(id);
+      await onRefreshWorkspace();
+      showFeedback('Mata pelajaran berhasil dihapus.');
+    } catch (err) {
+      setError(formatFriendlyFirestoreError(err));
+    }
+  };
+
+  const handleDeleteKelas = async (id: string) => {
+    try {
+      await deleteKelasFase(id);
+      await onRefreshWorkspace();
+      showFeedback('Kelas / Fase berhasil dihapus.');
+    } catch (err) {
+      setError(formatFriendlyFirestoreError(err));
     }
   };
 
@@ -535,7 +585,7 @@ export function AdminPanelPage({
                       </span>
                       <button
                         type="button"
-                        onClick={() => void handleDeleteMaster(`/api/master/tahun-ajaran/${ta.id}`)}
+                        onClick={() => void handleDeleteTa(ta.id)}
                         className="no-print text-rose-600 hover:text-rose-800"
                         aria-label={`Hapus ${ta.nama}`}
                       >
@@ -604,7 +654,7 @@ export function AdminPanelPage({
                         </span>
                         <button
                           type="button"
-                          onClick={() => void handleDeleteMaster(`/api/master/semester/${s.id}`)}
+                          onClick={() => void handleDeleteSemester(s.id)}
                           className="no-print text-rose-600 hover:text-rose-800"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
@@ -651,9 +701,7 @@ export function AdminPanelPage({
                       </span>
                       <button
                         type="button"
-                        onClick={() =>
-                          void handleDeleteMaster(`/api/master/mata-pelajaran/${m.id}`)
-                        }
+                        onClick={() => void handleDeleteMapel(m.id)}
                         className="no-print text-rose-600 hover:text-rose-800"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
@@ -713,7 +761,7 @@ export function AdminPanelPage({
                       </span>
                       <button
                         type="button"
-                        onClick={() => void handleDeleteMaster(`/api/master/kelas-fase/${k.id}`)}
+                        onClick={() => void handleDeleteKelas(k.id)}
                         className="no-print text-rose-600 hover:text-rose-800"
                       >
                         <Trash2 className="h-3.5 w-3.5" />

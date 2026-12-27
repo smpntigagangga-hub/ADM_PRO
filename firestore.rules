@@ -1,0 +1,653 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL HARDENED PRIMITIVES ---
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidStr(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidOptionalStr(val, maxLen) {
+      return val == null || (val is string && val.size() <= maxLen);
+    }
+
+    function isValidIsoDate(val) {
+      return val is string && val.size() == 10 && val.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function isValidSafeImageUrl(val, maxLen) {
+      return val is string && (
+        val == '' ||
+        (val.size() <= maxLen && (
+          val.matches('^data:image/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$') ||
+          (val.size() <= 500 && val.matches('^https?://[^\\s]+$'))
+        ))
+      );
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrappedAdminEmail() {
+      return isVerified() && request.auth.token.email == 'mursyidin66@admin.smp.belajar.id';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdminEmail() || (
+        isVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isApprovedUser() {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'approved';
+    }
+
+    function isApprovedOrAdmin() {
+      return isAdmin() || isApprovedUser();
+    }
+
+    function isValidFase(val) {
+      return val is string && val in ['A', 'B', 'C', 'D', 'E', 'F'];
+    }
+
+    function isValidHari(val) {
+      return val is string && val in ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+    }
+
+    function isValidKategori(val) {
+      return val is string && val in ['libur_nasional', 'libur_semester', 'asesmen', 'kegiatan_sekolah'];
+    }
+
+    // --- VALIDATION BLUEPRINTS ---
+    function isValidAdminRecord(data, uid) {
+      return data.keys().hasAll(['uid', 'email', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'createdAt']) &&
+        data.uid == uid &&
+        isValidId(data.uid) &&
+        isValidStr(data.email, 3, 150) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidUserPayload(data, userId) {
+      return data.keys().hasAll([
+          'id', 'name', 'email', 'nip', 'mata_pelajaran_utama',
+          'role', 'status', 'rejection_reason', 'created_at',
+          'approved_at', 'approved_by', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'name', 'email', 'nip', 'mata_pelajaran_utama',
+          'role', 'status', 'rejection_reason', 'created_at',
+          'approved_at', 'approved_by', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == userId &&
+        isValidId(data.id) &&
+        isValidStr(data.name, 2, 100) &&
+        isValidStr(data.email, 3, 150) &&
+        isValidStr(data.nip, 0, 40) &&
+        isValidStr(data.mata_pelajaran_utama, 0, 100) &&
+        (data.role in ['admin', 'guru']) &&
+        (data.status in ['pending', 'approved', 'rejected']) &&
+        isValidOptionalStr(data.rejection_reason, 250) &&
+        isValidStr(data.created_at, 1, 40) &&
+        isValidOptionalStr(data.approved_at, 40) &&
+        isValidOptionalStr(data.approved_by, 128) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSchoolProfile(data) {
+      return data.keys().hasAll([
+          'nama_sekolah', 'npsn', 'alamat', 'kepala_sekolah',
+          'nip_kepala_sekolah', 'kota_ttd', 'tanggal_ttd', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'nama_sekolah', 'npsn', 'alamat', 'kepala_sekolah',
+          'nip_kepala_sekolah', 'kota_ttd', 'tanggal_ttd', 'updatedAt'
+        ]) &&
+        isValidStr(data.nama_sekolah, 0, 160) &&
+        isValidStr(data.npsn, 0, 20) &&
+        isValidStr(data.alamat, 0, 240) &&
+        isValidStr(data.kepala_sekolah, 0, 120) &&
+        isValidStr(data.nip_kepala_sekolah, 0, 40) &&
+        isValidStr(data.kota_ttd, 0, 80) &&
+        isValidStr(data.tanggal_ttd, 0, 40) &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidLandingConfig(data) {
+      return data.keys().hasAll([
+          'brand_title', 'hero_title', 'hero_subtitle', 'highlights',
+          'logo_url', 'banner_url', 'show_banner', 'theme',
+          'login_title', 'login_subtitle', 'register_title', 'register_subtitle',
+          'setup_title', 'setup_subtitle', 'developer_name', 'developer_role',
+          'developer_contact', 'developer_bio', 'developer_photo_url',
+          'footer_note', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'brand_title', 'hero_title', 'hero_subtitle', 'highlights',
+          'logo_url', 'banner_url', 'show_banner', 'theme',
+          'login_title', 'login_subtitle', 'register_title', 'register_subtitle',
+          'setup_title', 'setup_subtitle', 'developer_name', 'developer_role',
+          'developer_contact', 'developer_bio', 'developer_photo_url',
+          'footer_note', 'updatedAt'
+        ]) &&
+        isValidStr(data.brand_title, 1, 40) &&
+        isValidStr(data.hero_title, 1, 120) &&
+        isValidStr(data.hero_subtitle, 0, 400) &&
+        data.highlights is list &&
+        data.highlights.size() <= 6 &&
+        (data.highlights.size() == 0 || isValidStr(data.highlights[0], 0, 160)) &&
+        isValidSafeImageUrl(data.logo_url, 120000) &&
+        isValidSafeImageUrl(data.banner_url, 350000) &&
+        data.show_banner is bool &&
+        (data.theme in ['ocean', 'indigo', 'emerald', 'sunset']) &&
+        isValidStr(data.login_title, 1, 100) &&
+        isValidStr(data.login_subtitle, 0, 240) &&
+        isValidStr(data.register_title, 1, 100) &&
+        isValidStr(data.register_subtitle, 0, 240) &&
+        isValidStr(data.setup_title, 1, 100) &&
+        isValidStr(data.setup_subtitle, 0, 320) &&
+        isValidStr(data.developer_name, 0, 100) &&
+        isValidStr(data.developer_role, 0, 120) &&
+        isValidStr(data.developer_contact, 0, 120) &&
+        isValidStr(data.developer_bio, 0, 300) &&
+        isValidSafeImageUrl(data.developer_photo_url, 120000) &&
+        isValidStr(data.footer_note, 0, 200) &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidTahunAjaran(data, docId) {
+      return data.keys().hasAll(['id', 'nama', 'is_active', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'nama', 'is_active', 'createdAt', 'updatedAt']) &&
+        data.id == docId &&
+        isValidId(data.id) &&
+        isValidStr(data.nama, 4, 30) &&
+        data.is_active is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSemester(data, docId) {
+      return data.keys().hasAll(['id', 'tahun_ajaran_id', 'jenis', 'tanggal_mulai', 'tanggal_selesai', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'tahun_ajaran_id', 'jenis', 'tanggal_mulai', 'tanggal_selesai', 'createdAt', 'updatedAt']) &&
+        data.id == docId &&
+        isValidId(data.id) &&
+        isValidId(data.tahun_ajaran_id) &&
+        (data.jenis in ['ganjil', 'genap']) &&
+        isValidIsoDate(data.tanggal_mulai) &&
+        isValidIsoDate(data.tanggal_selesai) &&
+        data.tanggal_selesai >= data.tanggal_mulai &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMapel(data, docId) {
+      return data.keys().hasAll(['id', 'kode', 'nama', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'kode', 'nama', 'createdAt', 'updatedAt']) &&
+        data.id == docId &&
+        isValidId(data.id) &&
+        isValidStr(data.kode, 1, 20) &&
+        isValidStr(data.nama, 1, 100) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidKelasFase(data, docId) {
+      return data.keys().hasAll(['id', 'fase', 'tingkat', 'nama_kelas', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'fase', 'tingkat', 'nama_kelas', 'createdAt', 'updatedAt']) &&
+        data.id == docId &&
+        isValidId(data.id) &&
+        isValidFase(data.fase) &&
+        data.tingkat is int && data.tingkat >= 1 && data.tingkat <= 12 &&
+        isValidStr(data.nama_kelas, 1, 60) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidKalenderEvent(data, docId) {
+      return data.keys().hasAll(['id', 'semester_id', 'judul', 'tanggal_mulai', 'tanggal_selesai', 'kategori', 'is_efektif', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'semester_id', 'judul', 'tanggal_mulai', 'tanggal_selesai', 'kategori', 'is_efektif', 'createdAt', 'updatedAt']) &&
+        data.id == docId &&
+        isValidId(data.id) &&
+        isValidId(data.semester_id) &&
+        isValidStr(data.judul, 1, 140) &&
+        isValidIsoDate(data.tanggal_mulai) &&
+        isValidIsoDate(data.tanggal_selesai) &&
+        data.tanggal_selesai >= data.tanggal_mulai &&
+        isValidKategori(data.kategori) &&
+        data.is_efektif is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMingguKalender(data, docId) {
+      return data.keys().hasAll([
+          'id', 'semester_id', 'bulan', 'tahun', 'minggu_ke_bulan',
+          'minggu_ke_semester', 'tanggal_mulai', 'tanggal_selesai',
+          'hari_sekolah_efektif', 'hari_libur_singkat', 'is_efektif',
+          'keterangan_tidak_efektif', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'semester_id', 'bulan', 'tahun', 'minggu_ke_bulan',
+          'minggu_ke_semester', 'tanggal_mulai', 'tanggal_selesai',
+          'hari_sekolah_efektif', 'hari_libur_singkat', 'is_efektif',
+          'keterangan_tidak_efektif', 'updatedAt'
+        ]) &&
+        data.id == docId &&
+        isValidId(data.id) &&
+        isValidId(data.semester_id) &&
+        data.bulan is int && data.bulan >= 1 && data.bulan <= 12 &&
+        data.tahun is int && data.tahun >= 2000 && data.tahun <= 2100 &&
+        data.minggu_ke_bulan is int && data.minggu_ke_bulan >= 1 && data.minggu_ke_bulan <= 6 &&
+        data.minggu_ke_semester is int && data.minggu_ke_semester >= 1 && data.minggu_ke_semester <= 35 &&
+        isValidIsoDate(data.tanggal_mulai) &&
+        isValidIsoDate(data.tanggal_selesai) &&
+        data.hari_sekolah_efektif is int && data.hari_sekolah_efektif >= 0 && data.hari_sekolah_efektif <= 5 &&
+        data.hari_libur_singkat is int && data.hari_libur_singkat >= 0 && data.hari_libur_singkat <= 5 &&
+        data.is_efektif is bool &&
+        isValidOptionalStr(data.keterangan_tidak_efektif, 500) &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidCp(data, docId) {
+      return data.keys().hasAll(['id', 'owner_id', 'mapel_id', 'fase', 'elemen', 'materi_esensial', 'deskripsi', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'owner_id', 'mapel_id', 'fase', 'elemen', 'materi_esensial', 'deskripsi', 'createdAt', 'updatedAt']) &&
+        data.id == docId &&
+        isValidId(data.id) &&
+        isValidId(data.owner_id) &&
+        isValidId(data.mapel_id) &&
+        isValidFase(data.fase) &&
+        isValidStr(data.elemen, 1, 140) &&
+        isValidStr(data.materi_esensial, 0, 600) &&
+        isValidStr(data.deskripsi, 1, 4000) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTp(data, docId) {
+      return data.keys().hasAll(['id', 'owner_id', 'cp_id', 'kode_tp', 'kompetensi', 'lingkup_materi', 'deskripsi_lengkap', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'owner_id', 'cp_id', 'kode_tp', 'kompetensi', 'lingkup_materi', 'deskripsi_lengkap', 'createdAt', 'updatedAt']) &&
+        data.id == docId &&
+        isValidId(data.id) &&
+        isValidId(data.owner_id) &&
+        isValidId(data.cp_id) &&
+        isValidStr(data.kode_tp, 1, 30) &&
+        isValidStr(data.kompetensi, 0, 120) &&
+        isValidStr(data.lingkup_materi, 0, 200) &&
+        isValidStr(data.deskripsi_lengkap, 1, 2000) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAtp(data, docId) {
+      return data.keys().hasAll(['id', 'owner_id', 'tp_id', 'tahun_ajaran_id', 'kelas_fase_id', 'semester_id', 'urutan', 'alokasi_jp', 'catatan_alur', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'owner_id', 'tp_id', 'tahun_ajaran_id', 'kelas_fase_id', 'semester_id', 'urutan', 'alokasi_jp', 'catatan_alur', 'createdAt', 'updatedAt']) &&
+        data.id == docId &&
+        isValidId(data.id) &&
+        isValidId(data.owner_id) &&
+        isValidId(data.tp_id) &&
+        isValidId(data.tahun_ajaran_id) &&
+        isValidId(data.kelas_fase_id) &&
+        isValidId(data.semester_id) &&
+        data.urutan is int && data.urutan >= 1 && data.urutan <= 200 &&
+        data.alokasi_jp is int && data.alokasi_jp >= 1 && data.alokasi_jp <= 200 &&
+        isValidStr(data.catatan_alur, 0, 1000) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPengaturanJp(data, docId) {
+      return data.keys().hasAll(['id', 'owner_id', 'mapel_id', 'kelas_fase_id', 'semester_id', 'jp_per_minggu', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'owner_id', 'mapel_id', 'kelas_fase_id', 'semester_id', 'jp_per_minggu', 'createdAt', 'updatedAt']) &&
+        data.id == docId &&
+        isValidId(data.id) &&
+        isValidId(data.owner_id) &&
+        isValidId(data.mapel_id) &&
+        isValidId(data.kelas_fase_id) &&
+        isValidId(data.semester_id) &&
+        data.jp_per_minggu is int && data.jp_per_minggu >= 1 && data.jp_per_minggu <= 40 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPromes(data, docId) {
+      return data.keys().hasAll(['id', 'owner_id', 'atp_id', 'minggu_kalender_id', 'jp_digunakan', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'owner_id', 'atp_id', 'minggu_kalender_id', 'jp_digunakan', 'createdAt', 'updatedAt']) &&
+        data.id == docId &&
+        isValidId(data.id) &&
+        isValidId(data.owner_id) &&
+        isValidId(data.atp_id) &&
+        isValidId(data.minggu_kalender_id) &&
+        data.jp_digunakan is int && data.jp_digunakan >= 1 && data.jp_digunakan <= 40 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidRpm(data, docId) {
+      return data.keys().hasAll([
+          'id', 'owner_id', 'atp_id', 'mapel_id', 'kelas_fase_id', 'semester_id',
+          'judul', 'model_pembelajaran', 'alokasi_waktu', 'tujuan_pembelajaran',
+          'langkah_pembelajaran', 'asesmen', 'refleksi', 'created_at',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'owner_id', 'atp_id', 'mapel_id', 'kelas_fase_id', 'semester_id',
+          'judul', 'model_pembelajaran', 'alokasi_waktu', 'tujuan_pembelajaran',
+          'langkah_pembelajaran', 'asesmen', 'refleksi', 'created_at',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.id == docId &&
+        isValidId(data.id) &&
+        isValidId(data.owner_id) &&
+        isValidOptionalStr(data.atp_id, 128) &&
+        isValidStr(data.mapel_id, 0, 128) &&
+        isValidStr(data.kelas_fase_id, 0, 128) &&
+        isValidStr(data.semester_id, 0, 128) &&
+        isValidStr(data.judul, 1, 200) &&
+        isValidStr(data.model_pembelajaran, 0, 160) &&
+        isValidStr(data.alokasi_waktu, 0, 80) &&
+        isValidStr(data.tujuan_pembelajaran, 0, 4000) &&
+        isValidStr(data.langkah_pembelajaran, 0, 8000) &&
+        isValidStr(data.asesmen, 0, 4000) &&
+        isValidStr(data.refleksi, 0, 3000) &&
+        isValidStr(data.created_at, 1, 40) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidJadwal(data, docId) {
+      return data.keys().hasAll([
+          'id', 'owner_id', 'semester_id', 'mapel_id', 'kelas_fase_id',
+          'hari', 'jam_ke', 'waktu_mulai', 'waktu_selesai', 'ruang',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'owner_id', 'semester_id', 'mapel_id', 'kelas_fase_id',
+          'hari', 'jam_ke', 'waktu_mulai', 'waktu_selesai', 'ruang',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.id == docId &&
+        isValidId(data.id) &&
+        isValidId(data.owner_id) &&
+        isValidStr(data.semester_id, 0, 128) &&
+        isValidStr(data.mapel_id, 0, 128) &&
+        isValidStr(data.kelas_fase_id, 0, 128) &&
+        isValidHari(data.hari) &&
+        isValidStr(data.jam_ke, 1, 20) &&
+        isValidStr(data.waktu_mulai, 0, 10) &&
+        isValidStr(data.waktu_selesai, 0, 10) &&
+        isValidStr(data.ruang, 0, 60) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // --- 1. PUBLIC CONFIG (landing = public read, school = approved read) ---
+    match /public_config/{configId} {
+      allow get: if isValidId(configId) && (
+        configId == 'landing' ||
+        (configId == 'school' && isApprovedOrAdmin())
+      );
+      allow list: if false;
+      allow create, update: if isAdmin() && isValidId(configId) && (
+        (configId == 'landing' && isValidLandingConfig(incoming())) ||
+        (configId == 'school' && isValidSchoolProfile(incoming()))
+      );
+      allow delete: if isAdmin() && isValidId(configId);
+    }
+
+    // --- 2. ADMINS ALLOWLIST ---
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(userId) && isValidAdminRecord(incoming(), userId) && incoming().createdAt == request.time;
+      allow update: if isAdmin() && isValidId(userId) && isValidAdminRecord(incoming(), userId) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['email']) &&
+        incoming().createdAt == existing().createdAt;
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // --- 3. USERS (PII isolated to owner or admin) ---
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isSignedIn() &&
+        isValidId(userId) &&
+        userId == request.auth.uid &&
+        isValidUserPayload(incoming(), userId) &&
+        incoming().email == request.auth.token.email &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          (isBootstrappedAdminEmail() && incoming().role == 'admin' && incoming().status == 'approved') ||
+          (incoming().role == 'guru' && incoming().status == 'pending' &&
+            incoming().rejection_reason == null &&
+            incoming().approved_at == null &&
+            incoming().approved_by == null)
+        );
+      allow update: if isSignedIn() &&
+        isValidId(userId) &&
+        isValidUserPayload(incoming(), userId) &&
+        incoming().id == existing().id &&
+        incoming().email == existing().email &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().created_at == existing().created_at &&
+        incoming().updatedAt == request.time &&
+        (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'rejection_reason', 'approved_at', 'approved_by', 'updatedAt'])) ||
+          (isOwner(userId) && incoming().role == existing().role && incoming().status == existing().status &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'nip', 'mata_pelajaran_utama', 'updatedAt']))
+        );
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // --- 4. MASTER DATA ---
+    match /tahun_ajaran/{id} {
+      allow get: if isValidId(id) && isApprovedOrAdmin();
+      allow list: if isApprovedOrAdmin();
+      allow create: if isAdmin() && isValidId(id) && isValidTahunAjaran(incoming(), id) &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(id) && isValidTahunAjaran(incoming(), id) &&
+        incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['nama', 'is_active', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(id);
+    }
+
+    match /semester/{id} {
+      allow get: if isValidId(id) && isApprovedOrAdmin();
+      allow list: if isApprovedOrAdmin();
+      allow create: if isAdmin() && isValidId(id) && isValidSemester(incoming(), id) &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time &&
+        existsAfter(/databases/$(database)/documents/tahun_ajaran/$(incoming().tahun_ajaran_id));
+      allow update: if isAdmin() && isValidId(id) && isValidSemester(incoming(), id) &&
+        incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['tahun_ajaran_id', 'jenis', 'tanggal_mulai', 'tanggal_selesai', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(id);
+    }
+
+    match /mata_pelajaran/{id} {
+      allow get: if isValidId(id) && isApprovedOrAdmin();
+      allow list: if isApprovedOrAdmin();
+      allow create: if isApprovedOrAdmin() && isValidId(id) && isValidMapel(incoming(), id) &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(id) && isValidMapel(incoming(), id) &&
+        incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['kode', 'nama', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(id);
+    }
+
+    match /kelas_fase/{id} {
+      allow get: if isValidId(id) && isApprovedOrAdmin();
+      allow list: if isApprovedOrAdmin();
+      allow create: if isAdmin() && isValidId(id) && isValidKelasFase(incoming(), id) &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(id) && isValidKelasFase(incoming(), id) &&
+        incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['fase', 'tingkat', 'nama_kelas', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(id);
+    }
+
+    // --- 5. KALENDER PENDIDIKAN & MINGGU EFEKTIF ---
+    match /kalender_event/{id} {
+      allow get: if isValidId(id) && isApprovedOrAdmin();
+      allow list: if isApprovedOrAdmin();
+      allow create: if isApprovedOrAdmin() && isValidId(id) && isValidKalenderEvent(incoming(), id) &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/semester/$(incoming().semester_id));
+      allow update: if isApprovedOrAdmin() && isValidId(id) && isValidKalenderEvent(incoming(), id) &&
+        incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['semester_id', 'judul', 'tanggal_mulai', 'tanggal_selesai', 'kategori', 'is_efektif', 'updatedAt']);
+      allow delete: if isApprovedOrAdmin() && isValidId(id);
+    }
+
+    match /minggu_kalender/{id} {
+      allow get: if isValidId(id) && isApprovedOrAdmin();
+      allow list: if isApprovedOrAdmin();
+      allow create, update: if isApprovedOrAdmin() && isValidId(id) && isValidMingguKalender(incoming(), id) &&
+        existsAfter(/databases/$(database)/documents/semester/$(incoming().semester_id));
+      allow delete: if isApprovedOrAdmin() && isValidId(id);
+    }
+
+    // --- 6. TEACHER-OWNED CURRICULUM & PELAKSANAAN ---
+    match /cp/{id} {
+      allow get: if isValidId(id) && (isAdmin() || (isApprovedUser() && existing().owner_id == request.auth.uid));
+      allow list: if isAdmin() || (isApprovedUser() && resource.data.owner_id == request.auth.uid);
+      allow create: if isApprovedOrAdmin() && isValidId(id) && isValidCp(incoming(), id) &&
+        incoming().owner_id == request.auth.uid &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/mata_pelajaran/$(incoming().mapel_id));
+      allow update: if isApprovedOrAdmin() && isValidId(id) && isValidCp(incoming(), id) &&
+        (isAdmin() || existing().owner_id == request.auth.uid) &&
+        incoming().owner_id == existing().owner_id &&
+        incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['mapel_id', 'fase', 'elemen', 'materi_esensial', 'deskripsi', 'updatedAt']);
+      allow delete: if isValidId(id) && (isAdmin() || (isApprovedUser() && existing().owner_id == request.auth.uid));
+    }
+
+    match /tp/{id} {
+      allow get: if isValidId(id) && (isAdmin() || (isApprovedUser() && existing().owner_id == request.auth.uid));
+      allow list: if isAdmin() || (isApprovedUser() && resource.data.owner_id == request.auth.uid);
+      allow create: if isApprovedOrAdmin() && isValidId(id) && isValidTp(incoming(), id) &&
+        incoming().owner_id == request.auth.uid &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time &&
+        existsAfter(/databases/$(database)/documents/cp/$(incoming().cp_id)) &&
+        (isAdmin() || getAfter(/databases/$(database)/documents/cp/$(incoming().cp_id)).data.owner_id == request.auth.uid);
+      allow update: if isApprovedOrAdmin() && isValidId(id) && isValidTp(incoming(), id) &&
+        (isAdmin() || existing().owner_id == request.auth.uid) &&
+        incoming().owner_id == existing().owner_id &&
+        incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['cp_id', 'kode_tp', 'kompetensi', 'lingkup_materi', 'deskripsi_lengkap', 'updatedAt']);
+      allow delete: if isValidId(id) && (isAdmin() || (isApprovedUser() && existing().owner_id == request.auth.uid));
+    }
+
+    match /atp/{id} {
+      allow get: if isValidId(id) && (isAdmin() || (isApprovedUser() && existing().owner_id == request.auth.uid));
+      allow list: if isAdmin() || (isApprovedUser() && resource.data.owner_id == request.auth.uid);
+      allow create: if isApprovedOrAdmin() && isValidId(id) && isValidAtp(incoming(), id) &&
+        incoming().owner_id == request.auth.uid &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time &&
+        existsAfter(/databases/$(database)/documents/tp/$(incoming().tp_id)) &&
+        (isAdmin() || getAfter(/databases/$(database)/documents/tp/$(incoming().tp_id)).data.owner_id == request.auth.uid);
+      allow update: if isApprovedOrAdmin() && isValidId(id) && isValidAtp(incoming(), id) &&
+        (isAdmin() || existing().owner_id == request.auth.uid) &&
+        incoming().owner_id == existing().owner_id &&
+        incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['urutan', 'alokasi_jp', 'catatan_alur', 'tahun_ajaran_id', 'kelas_fase_id', 'semester_id', 'updatedAt']);
+      allow delete: if isValidId(id) && (isAdmin() || (isApprovedUser() && existing().owner_id == request.auth.uid));
+    }
+
+    match /pengaturan_mapel_kelas/{id} {
+      allow get: if isValidId(id) && (isAdmin() || (isApprovedUser() && existing().owner_id == request.auth.uid));
+      allow list: if isAdmin() || (isApprovedUser() && resource.data.owner_id == request.auth.uid);
+      allow create: if isApprovedOrAdmin() && isValidId(id) && isValidPengaturanJp(incoming(), id) &&
+        incoming().owner_id == request.auth.uid &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isApprovedOrAdmin() && isValidId(id) && isValidPengaturanJp(incoming(), id) &&
+        (isAdmin() || existing().owner_id == request.auth.uid) &&
+        incoming().owner_id == existing().owner_id &&
+        incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['jp_per_minggu', 'updatedAt']);
+      allow delete: if isValidId(id) && (isAdmin() || (isApprovedUser() && existing().owner_id == request.auth.uid));
+    }
+
+    match /promes_distribusi/{id} {
+      allow get: if isValidId(id) && (isAdmin() || (isApprovedUser() && existing().owner_id == request.auth.uid));
+      allow list: if isAdmin() || (isApprovedUser() && resource.data.owner_id == request.auth.uid);
+      allow create: if isApprovedOrAdmin() && isValidId(id) && isValidPromes(incoming(), id) &&
+        incoming().owner_id == request.auth.uid &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time &&
+        existsAfter(/databases/$(database)/documents/atp/$(incoming().atp_id)) &&
+        exists(/databases/$(database)/documents/minggu_kalender/$(incoming().minggu_kalender_id)) &&
+        get(/databases/$(database)/documents/minggu_kalender/$(incoming().minggu_kalender_id)).data.is_efektif == true;
+      allow update: if isApprovedOrAdmin() && isValidId(id) && isValidPromes(incoming(), id) &&
+        (isAdmin() || existing().owner_id == request.auth.uid) &&
+        incoming().owner_id == existing().owner_id &&
+        incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['jp_digunakan', 'updatedAt']) &&
+        get(/databases/$(database)/documents/minggu_kalender/$(incoming().minggu_kalender_id)).data.is_efektif == true;
+      allow delete: if isValidId(id) && (isAdmin() || (isApprovedUser() && existing().owner_id == request.auth.uid));
+    }
+
+    match /rpm_dokumen/{id} {
+      allow get: if isValidId(id) && (isAdmin() || (isApprovedUser() && existing().owner_id == request.auth.uid));
+      allow list: if isAdmin() || (isApprovedUser() && resource.data.owner_id == request.auth.uid);
+      allow create: if isApprovedOrAdmin() && isValidId(id) && isValidRpm(incoming(), id) &&
+        incoming().owner_id == request.auth.uid &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isApprovedOrAdmin() && isValidId(id) && isValidRpm(incoming(), id) &&
+        (isAdmin() || existing().owner_id == request.auth.uid) &&
+        incoming().owner_id == existing().owner_id &&
+        incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'atp_id', 'mapel_id', 'kelas_fase_id', 'semester_id', 'judul',
+          'model_pembelajaran', 'alokasi_waktu', 'tujuan_pembelajaran',
+          'langkah_pembelajaran', 'asesmen', 'refleksi', 'updatedAt'
+        ]);
+      allow delete: if isValidId(id) && (isAdmin() || (isApprovedUser() && existing().owner_id == request.auth.uid));
+    }
+
+    match /jadwal_mengajar/{id} {
+      allow get: if isValidId(id) && (isAdmin() || (isApprovedUser() && existing().owner_id == request.auth.uid));
+      allow list: if isAdmin() || (isApprovedUser() && resource.data.owner_id == request.auth.uid);
+      allow create: if isApprovedOrAdmin() && isValidId(id) && isValidJadwal(incoming(), id) &&
+        incoming().owner_id == request.auth.uid &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isApprovedOrAdmin() && isValidId(id) && isValidJadwal(incoming(), id) &&
+        (isAdmin() || existing().owner_id == request.auth.uid) &&
+        incoming().owner_id == existing().owner_id &&
+        incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'semester_id', 'mapel_id', 'kelas_fase_id', 'hari', 'jam_ke',
+          'waktu_mulai', 'waktu_selesai', 'ruang', 'updatedAt'
+        ]);
+      allow delete: if isValidId(id) && (isAdmin() || (isApprovedUser() && existing().owner_id == request.auth.uid));
+    }
+  }
+}

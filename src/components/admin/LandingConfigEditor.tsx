@@ -10,8 +10,9 @@ import {
   UserCircle2,
 } from 'lucide-react';
 import deskPhoto from '../../assets/images/adm_pro_desk_photo_1798356510967.jpg';
-import { apiRequest, ApiError } from '../../lib/api';
-import { readImageAsDataUrl } from '../../lib/fileUpload';
+import { readCompressedImageDataUrl } from '../../lib/fileUpload';
+import { formatFriendlyFirestoreError } from '../../lib/firebase';
+import { resetLandingConfig, saveLandingConfig } from '../../lib/firestoreStore';
 import { LANDING_THEME_KEYS, LANDING_THEMES } from '../../lib/landingThemes';
 import type { LandingPageConfig, LandingThemeKey } from '../../types/domain';
 
@@ -50,9 +51,15 @@ export function LandingConfigEditor({
     setError(null);
     setMessage(null);
     try {
-      const dataUrl = await readImageAsDataUrl(file);
+      const options =
+        target === 'banner_url'
+          ? { maxWidth: 960, maxHeight: 540, maxDataUrlLength: 340000 }
+          : { maxWidth: 360, maxHeight: 360, maxDataUrlLength: 115000, preferPng: target === 'logo_url' };
+      const dataUrl = await readCompressedImageDataUrl(file, options);
       updateField(target, dataUrl);
-      setMessage('Gambar siap disimpan. Jangan lupa klik "Simpan Perubahan Halaman Depan".');
+      setMessage(
+        'Gambar berhasil dikompres dan siap disimpan permanen ke Firestore. Klik "Simpan Perubahan Halaman Depan".'
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal membaca gambar.');
     } finally {
@@ -66,22 +73,14 @@ export function LandingConfigEditor({
     setError(null);
     setMessage(null);
     try {
-      const res = await apiRequest<{ landing_config: LandingPageConfig }>(
-        '/api/admin/landing-config',
-        {
-          method: 'PUT',
-          body: draft,
-        }
-      );
-      setDraft(res.landing_config);
-      await onSaved(res.landing_config);
+      const updated = await saveLandingConfig(draft);
+      setDraft(updated);
+      await onSaved(updated);
       setMessage(
-        'Tampilan dan seluruh kalimat halaman depan (login/daftar) berhasil disimpan.'
+        'Tampilan dan seluruh kalimat halaman depan (login/daftar) berhasil disimpan permanen.'
       );
     } catch (err) {
-      setError(
-        err instanceof ApiError ? err.message : 'Gagal menyimpan pengaturan halaman depan.'
-      );
+      setError(formatFriendlyFirestoreError(err));
     } finally {
       setSaving(false);
     }
@@ -92,15 +91,12 @@ export function LandingConfigEditor({
     setError(null);
     setMessage(null);
     try {
-      const res = await apiRequest<{ landing_config: LandingPageConfig }>(
-        '/api/admin/landing-config/reset',
-        { method: 'POST' }
-      );
-      setDraft(res.landing_config);
-      await onSaved(res.landing_config);
+      const updated = await resetLandingConfig();
+      setDraft(updated);
+      await onSaved(updated);
       setMessage('Halaman depan dikembalikan ke tampilan dan teks bawaan.');
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Gagal mengembalikan tampilan bawaan.');
+      setError(formatFriendlyFirestoreError(err));
     } finally {
       setResetting(false);
     }

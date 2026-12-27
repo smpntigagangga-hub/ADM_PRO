@@ -9,6 +9,12 @@ import {
 } from 'lucide-react';
 import { apiRequest, ApiError } from '../../lib/api';
 import { readFileAsBase64 } from '../../lib/fileUpload';
+import { formatFriendlyFirestoreError } from '../../lib/firebase';
+import {
+  createBulkKalenderEvents,
+  createKalenderEvent,
+  deleteKalenderEvent,
+} from '../../lib/firestoreStore';
 import {
   KATEGORI_KALENDER_LABELS,
   type AiStatus,
@@ -159,60 +165,71 @@ export function KalenderPage({
 
   const handleSaveAiDrafts = async () => {
     const chosen = aiDrafts.filter((d) => d.selected);
-    if (chosen.length === 0) return;
+    if (chosen.length === 0 || !currentSemester) return;
     setError(null);
     try {
-      const res = await apiRequest<{ added: number }>('/api/kalender-event/bulk', {
-        method: 'POST',
-        body: { semester_id: selectedSemId, events: chosen },
-      });
+      const added = await createBulkKalenderEvents(
+        currentSemester,
+        chosen.map((d) => ({
+          judul: d.judul,
+          tanggal_mulai: d.tanggal_mulai,
+          tanggal_selesai: d.tanggal_selesai,
+          kategori: d.kategori,
+          is_efektif: d.is_efektif,
+        })),
+        { uid: currentUser.id, isAdmin: currentUser.role === 'admin' }
+      );
       setAiDrafts([]);
       await onRefreshWorkspace();
       setMessage(
-        `${res.added} agenda hasil analisis AI berhasil disimpan dan Minggu Efektif telah dihitung ulang.`
+        `${added} agenda hasil analisis AI berhasil disimpan dan Minggu Efektif telah dihitung ulang.`
       );
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Gagal menyimpan hasil AI.');
+      setError(formatFriendlyFirestoreError(err));
     }
   };
 
   const handleAddManual = async (e: FormEvent) => {
     e.preventDefault();
-    if (!selectedSemId) {
+    if (!currentSemester) {
       setError('Pilih semester terlebih dahulu.');
       return;
     }
     setError(null);
     setMessage(null);
     try {
-      await apiRequest('/api/kalender-event', {
-        method: 'POST',
-        body: {
-          semester_id: selectedSemId,
+      await createKalenderEvent(
+        {
+          semester_id: currentSemester.id,
           judul,
           tanggal_mulai: tglMulai,
           tanggal_selesai: tglSelesai || tglMulai,
           kategori,
           is_efektif: isEfektif,
         },
-      });
+        currentSemester,
+        { uid: currentUser.id, isAdmin: currentUser.role === 'admin' }
+      );
       setJudul('');
       setTglMulai('');
       setTglSelesai('');
       await onRefreshWorkspace();
       setMessage('Event kalender disimpan dan Minggu Efektif otomatis diperbarui.');
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Gagal menyimpan event.');
+      setError(formatFriendlyFirestoreError(err));
     }
   };
 
   const handleDeleteEvent = async (id: string) => {
     try {
-      await apiRequest(`/api/kalender-event/${id}`, { method: 'DELETE' });
+      await deleteKalenderEvent(id, currentSemester, {
+        uid: currentUser.id,
+        isAdmin: currentUser.role === 'admin',
+      });
       await onRefreshWorkspace();
       setMessage('Event dihapus dan Minggu Efektif diperbarui.');
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Gagal menghapus event.');
+      setError(formatFriendlyFirestoreError(err));
     }
   };
 

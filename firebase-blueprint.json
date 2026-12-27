@@ -1,0 +1,368 @@
+{
+  "entities": {
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Trusted registry document marking a Firebase Auth UID as an administrator.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 150 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "createdAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "User profile containing PII and approval workflow status.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "email": { "type": "string", "maxLength": 150 },
+        "nip": { "type": "string", "maxLength": 40 },
+        "mata_pelajaran_utama": { "type": "string", "maxLength": 100 },
+        "role": { "type": "string", "enum": ["admin", "guru"] },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "rejection_reason": { "type": "string", "maxLength": 250 },
+        "created_at": { "type": "string", "maxLength": 40 },
+        "approved_at": { "type": "string", "maxLength": 40 },
+        "approved_by": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "email", "nip", "mata_pelajaran_utama", "role", "status", "rejection_reason", "created_at", "approved_at", "approved_by", "createdAt", "updatedAt"]
+    },
+    "SchoolProfile": {
+      "title": "SchoolProfile",
+      "description": "School header and signature profile for F4 printouts.",
+      "type": "object",
+      "properties": {
+        "nama_sekolah": { "type": "string", "maxLength": 160 },
+        "npsn": { "type": "string", "maxLength": 20 },
+        "alamat": { "type": "string", "maxLength": 240 },
+        "kepala_sekolah": { "type": "string", "maxLength": 120 },
+        "nip_kepala_sekolah": { "type": "string", "maxLength": 40 },
+        "kota_ttd": { "type": "string", "maxLength": 80 },
+        "tanggal_ttd": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["nama_sekolah", "npsn", "alamat", "kepala_sekolah", "nip_kepala_sekolah", "kota_ttd", "tanggal_ttd", "updatedAt"]
+    },
+    "LandingPageConfig": {
+      "title": "LandingPageConfig",
+      "description": "Public customizable branding and copy for the login/registration screen.",
+      "type": "object",
+      "properties": {
+        "brand_title": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "hero_title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "hero_subtitle": { "type": "string", "maxLength": 400 },
+        "highlights": { "type": "array" },
+        "logo_url": { "type": "string", "maxLength": 120000 },
+        "banner_url": { "type": "string", "maxLength": 350000 },
+        "show_banner": { "type": "boolean" },
+        "theme": { "type": "string", "enum": ["ocean", "indigo", "emerald", "sunset"] },
+        "login_title": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "login_subtitle": { "type": "string", "maxLength": 240 },
+        "register_title": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "register_subtitle": { "type": "string", "maxLength": 240 },
+        "setup_title": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "setup_subtitle": { "type": "string", "maxLength": 320 },
+        "developer_name": { "type": "string", "maxLength": 100 },
+        "developer_role": { "type": "string", "maxLength": 120 },
+        "developer_contact": { "type": "string", "maxLength": 120 },
+        "developer_bio": { "type": "string", "maxLength": 300 },
+        "developer_photo_url": { "type": "string", "maxLength": 120000 },
+        "footer_note": { "type": "string", "maxLength": 200 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["brand_title", "hero_title", "hero_subtitle", "highlights", "logo_url", "banner_url", "show_banner", "theme", "login_title", "login_subtitle", "register_title", "register_subtitle", "setup_title", "setup_subtitle", "developer_name", "developer_role", "developer_contact", "developer_bio", "developer_photo_url", "footer_note", "updatedAt"]
+    },
+    "TahunAjaran": {
+      "title": "TahunAjaran",
+      "description": "Academic year master record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "nama": { "type": "string", "minLength": 4, "maxLength": 30 },
+        "is_active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "nama", "is_active", "createdAt", "updatedAt"]
+    },
+    "Semester": {
+      "title": "Semester",
+      "description": "Semester period belonging to a TahunAjaran.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tahun_ajaran_id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "jenis": { "type": "string", "enum": ["ganjil", "genap"] },
+        "tanggal_mulai": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "tanggal_selesai": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tahun_ajaran_id", "jenis", "tanggal_mulai", "tanggal_selesai", "createdAt", "updatedAt"]
+    },
+    "MataPelajaran": {
+      "title": "MataPelajaran",
+      "description": "School subject master record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "kode": { "type": "string", "minLength": 1, "maxLength": 20 },
+        "nama": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "kode", "nama", "createdAt", "updatedAt"]
+    },
+    "KelasFase": {
+      "title": "KelasFase",
+      "description": "Class level and curriculum phase master record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fase": { "type": "string", "enum": ["A", "B", "C", "D", "E", "F"] },
+        "tingkat": { "type": "integer" },
+        "nama_kelas": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "fase", "tingkat", "nama_kelas", "createdAt", "updatedAt"]
+    },
+    "KalenderEvent": {
+      "title": "KalenderEvent",
+      "description": "Education calendar event affecting effective weeks.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "semester_id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "judul": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "tanggal_mulai": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "tanggal_selesai": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "kategori": { "type": "string", "enum": ["libur_nasional", "libur_semester", "asesmen", "kegiatan_sekolah"] },
+        "is_efektif": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "semester_id", "judul", "tanggal_mulai", "tanggal_selesai", "kategori", "is_efektif", "createdAt", "updatedAt"]
+    },
+    "MingguKalender": {
+      "title": "MingguKalender",
+      "description": "Auto-computed effective week cache per semester.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "semester_id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "bulan": { "type": "integer" },
+        "tahun": { "type": "integer" },
+        "minggu_ke_bulan": { "type": "integer" },
+        "minggu_ke_semester": { "type": "integer" },
+        "tanggal_mulai": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "tanggal_selesai": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "hari_sekolah_efektif": { "type": "integer" },
+        "hari_libur_singkat": { "type": "integer" },
+        "is_efektif": { "type": "boolean" },
+        "keterangan_tidak_efektif": { "type": "string", "maxLength": 500 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "semester_id", "bulan", "tahun", "minggu_ke_bulan", "minggu_ke_semester", "tanggal_mulai", "tanggal_selesai", "hari_sekolah_efektif", "hari_libur_singkat", "is_efektif", "keterangan_tidak_efektif", "updatedAt"]
+    },
+    "CapaianPembelajaran": {
+      "title": "CapaianPembelajaran",
+      "description": "Teacher-owned Capaian Pembelajaran record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "owner_id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "mapel_id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fase": { "type": "string", "enum": ["A", "B", "C", "D", "E", "F"] },
+        "elemen": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "materi_esensial": { "type": "string", "maxLength": 600 },
+        "deskripsi": { "type": "string", "minLength": 1, "maxLength": 4000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "owner_id", "mapel_id", "fase", "elemen", "materi_esensial", "deskripsi", "createdAt", "updatedAt"]
+    },
+    "TujuanPembelajaran": {
+      "title": "TujuanPembelajaran",
+      "description": "Teacher-owned Tujuan Pembelajaran record linked to CP.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "owner_id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "cp_id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "kode_tp": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "kompetensi": { "type": "string", "maxLength": 120 },
+        "lingkup_materi": { "type": "string", "maxLength": 200 },
+        "deskripsi_lengkap": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "owner_id", "cp_id", "kode_tp", "kompetensi", "lingkup_materi", "deskripsi_lengkap", "createdAt", "updatedAt"]
+    },
+    "AlurTujuanPembelajaran": {
+      "title": "AlurTujuanPembelajaran",
+      "description": "Teacher-owned ATP record linking TP to academic period and JP allocation.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "owner_id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tp_id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tahun_ajaran_id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "kelas_fase_id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "semester_id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "urutan": { "type": "integer" },
+        "alokasi_jp": { "type": "integer" },
+        "catatan_alur": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "owner_id", "tp_id", "tahun_ajaran_id", "kelas_fase_id", "semester_id", "urutan", "alokasi_jp", "catatan_alur", "createdAt", "updatedAt"]
+    },
+    "PengaturanMapelKelas": {
+      "title": "PengaturanMapelKelas",
+      "description": "Teacher weekly JP quota setting per subject, class, and semester.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "owner_id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "mapel_id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "kelas_fase_id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "semester_id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "jp_per_minggu": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "owner_id", "mapel_id", "kelas_fase_id", "semester_id", "jp_per_minggu", "createdAt", "updatedAt"]
+    },
+    "PromesDistribusi": {
+      "title": "PromesDistribusi",
+      "description": "Teacher JP allocation cell connecting ATP to an effective calendar week.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "owner_id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "atp_id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "minggu_kalender_id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "jp_digunakan": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "owner_id", "atp_id", "minggu_kalender_id", "jp_digunakan", "createdAt", "updatedAt"]
+    },
+    "RpmDokumen": {
+      "title": "RpmDokumen",
+      "description": "Teacher-owned Rencana Pembelajaran Mendalam document.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "owner_id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "atp_id": { "type": "string", "maxLength": 128 },
+        "mapel_id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "kelas_fase_id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "semester_id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "judul": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "model_pembelajaran": { "type": "string", "maxLength": 160 },
+        "alokasi_waktu": { "type": "string", "maxLength": 80 },
+        "tujuan_pembelajaran": { "type": "string", "maxLength": 4000 },
+        "langkah_pembelajaran": { "type": "string", "maxLength": 8000 },
+        "asesmen": { "type": "string", "maxLength": 4000 },
+        "refleksi": { "type": "string", "maxLength": 3000 },
+        "created_at": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "owner_id", "atp_id", "mapel_id", "kelas_fase_id", "semester_id", "judul", "model_pembelajaran", "alokasi_waktu", "tujuan_pembelajaran", "langkah_pembelajaran", "asesmen", "refleksi", "created_at", "createdAt", "updatedAt"]
+    },
+    "JadwalMengajar": {
+      "title": "JadwalMengajar",
+      "description": "Teacher-owned teaching schedule entry.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "owner_id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "semester_id": { "type": "string", "maxLength": 128 },
+        "mapel_id": { "type": "string", "maxLength": 128 },
+        "kelas_fase_id": { "type": "string", "maxLength": 128 },
+        "hari": { "type": "string", "enum": ["Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"] },
+        "jam_ke": { "type": "string", "minLength": 1, "maxLength": 20 },
+        "waktu_mulai": { "type": "string", "maxLength": 10 },
+        "waktu_selesai": { "type": "string", "maxLength": 10 },
+        "ruang": { "type": "string", "maxLength": 60 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "owner_id", "semester_id", "mapel_id", "kelas_fase_id", "hari", "jam_ke", "waktu_mulai", "waktu_selesai", "ruang", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/public_config/{configId}": {
+      "schema": { "$ref": "#/entities/LandingPageConfig" },
+      "description": "Public landing config (landing) and approved-only school profile (school)."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Trusted admin UID allowlist."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User profiles containing PII and approval state."
+    },
+    "/tahun_ajaran/{id}": {
+      "schema": { "$ref": "#/entities/TahunAjaran" },
+      "description": "Academic year master records."
+    },
+    "/semester/{id}": {
+      "schema": { "$ref": "#/entities/Semester" },
+      "description": "Semester master records."
+    },
+    "/mata_pelajaran/{id}": {
+      "schema": { "$ref": "#/entities/MataPelajaran" },
+      "description": "Subject master records."
+    },
+    "/kelas_fase/{id}": {
+      "schema": { "$ref": "#/entities/KelasFase" },
+      "description": "Class and phase master records."
+    },
+    "/kalender_event/{id}": {
+      "schema": { "$ref": "#/entities/KalenderEvent" },
+      "description": "Education calendar events."
+    },
+    "/minggu_kalender/{id}": {
+      "schema": { "$ref": "#/entities/MingguKalender" },
+      "description": "Auto-calculated effective calendar weeks."
+    },
+    "/cp/{id}": {
+      "schema": { "$ref": "#/entities/CapaianPembelajaran" },
+      "description": "Teacher-owned Capaian Pembelajaran documents."
+    },
+    "/tp/{id}": {
+      "schema": { "$ref": "#/entities/TujuanPembelajaran" },
+      "description": "Teacher-owned Tujuan Pembelajaran documents."
+    },
+    "/atp/{id}": {
+      "schema": { "$ref": "#/entities/AlurTujuanPembelajaran" },
+      "description": "Teacher-owned ATP documents."
+    },
+    "/pengaturan_mapel_kelas/{id}": {
+      "schema": { "$ref": "#/entities/PengaturanMapelKelas" },
+      "description": "Teacher weekly JP settings."
+    },
+    "/promes_distribusi/{id}": {
+      "schema": { "$ref": "#/entities/PromesDistribusi" },
+      "description": "Teacher Promes JP allocations mapped to effective weeks."
+    },
+    "/rpm_dokumen/{id}": {
+      "schema": { "$ref": "#/entities/RpmDokumen" },
+      "description": "Teacher-owned RPM lesson plan documents."
+    },
+    "/jadwal_mengajar/{id}": {
+      "schema": { "$ref": "#/entities/JadwalMengajar" },
+      "description": "Teacher-owned teaching schedules."
+    }
+  }
+}

@@ -10,8 +10,17 @@ import {
 } from 'lucide-react';
 import { apiRequest, ApiError } from '../../lib/api';
 import { readFileAsBase64 } from '../../lib/fileUpload';
+import { formatFriendlyFirestoreError } from '../../lib/firebase';
+import {
+  createBulkJadwalMengajar,
+  createJadwalMengajar,
+  createKelasFase,
+  createMataPelajaran,
+  deleteJadwalMengajar,
+} from '../../lib/firestoreStore';
 import {
   HARI_BELAJAR_LIST,
+  type FaseKurikulum,
   type HariBelajar,
   type PublicUser,
   type WorkspaceSnapshot,
@@ -79,24 +88,21 @@ export function JadwalPage({
     setError(null);
     setMessage(null);
     try {
-      await apiRequest('/api/jadwal', {
-        method: 'POST',
-        body: {
-          semester_id: semId,
-          mapel_id: mapelId,
-          kelas_fase_id: kelasId,
-          hari,
-          jam_ke: jamKe,
-          waktu_mulai: mulai,
-          waktu_selesai: selesai,
-          ruang,
-        },
+      await createJadwalMengajar(currentUser.id, {
+        semester_id: semId,
+        mapel_id: mapelId,
+        kelas_fase_id: kelasId,
+        hari,
+        jam_ke: jamKe,
+        waktu_mulai: mulai,
+        waktu_selesai: selesai,
+        ruang,
       });
       setRuang('');
       await onRefreshWorkspace();
-      setMessage('Jadwal mengajar berhasil ditambahkan.');
+      setMessage('Jadwal mengajar berhasil ditambahkan permanen.');
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Gagal menambah jadwal.');
+      setError(formatFriendlyFirestoreError(err));
     }
   };
 
@@ -225,28 +231,109 @@ export function JadwalPage({
     setMessage(null);
     setIsSavingBulk(true);
     try {
-      const res = await apiRequest<{
-        addedJadwal: number;
-        createdMapel: number;
-        createdKelas: number;
-      }>('/api/jadwal/bulk', {
-        method: 'POST',
-        body: {
+      const mapelByKey = new Map<string, string>();
+      for (const m of workspace.mata_pelajaran) {
+        mapelByKey.set(m.nama.trim().toLowerCase(), m.id);
+        mapelByKey.set(m.kode.trim().toLowerCase(), m.id);
+      }
+      const kelasByName = new Map<string, string>();
+      for (const k of workspace.kelas_fase) {
+        kelasByName.set(k.nama_kelas.trim().toLowerCase(), k.id);
+      }
+
+      let createdMapel = 0;
+      let createdKelas = 0;
+      const toInsert: {
+        semester_id: string;
+        mapel_id: string;
+        kelas_fase_id: string;
+        hari: HariBelajar;
+        jam_ke: string;
+        waktu_mulai: string;
+        waktu_selesai: string;
+        ruang: string;
+      }[] = [];
+
+      for (const { row } of selectedVisibleRows) {
+        const namaLower = row.mapel_nama.trim().toLowerCase();
+        const kodeLower = row.mapel_kode.trim().toLowerCase();
+        let resolvedMapelId = mapelByKey.get(namaLower) ?? (kodeLower ? mapelByKey.get(kodeLower) : undefined) ?? '';
+
+        if (!resolvedMapelId && autoCreateMaster && row.mapel_nama.trim()) {
+          const generatedKode =
+            row.mapel_kode.trim().toUpperCase().slice(0, 20) ||
+            row.mapel_nama
+              .split(/\s+/)
+              .map((w) => w[0] ?? '')
+              .join('')
+              .replace(/[^a-zA-Z0-9]/g, '')
+              .toUpperCase()
+              .slice(0, 8) ||
+            'MPL';
+          const created = await createMataPelajaran({
+            kode: generatedKode,
+            nama: row.mapel_nama.trim(),
+          });
+          resolvedMapelId = created.id;
+          mapelByKey.set(namaLower, created.id);
+          mapelByKey.set(generatedKode.toLowerCase(), created.id);
+          createdMapel += 1;
+        }
+
+        const kelasNameClean = (row.kelas_nama || 'Umum').trim();
+        const kelasLower = kelasNameClean.toLowerCase();
+        let resolvedKelasId = kelasByName.get(kelasLower) ?? '';
+
+        if (!resolvedKelasId && autoCreateMaster && currentUser.role === 'admin') {
+          const numMatch = kelasNameClean.match(/\b(\d{1,2})\b/);
+          const tingkat = numMatch
+            ? Math.max(1, Math.min(12, Number.parseInt(numMatch[1] ?? '7', 10)))
+            : 7;
+          const fase: FaseKurikulum =
+            tingkat <= 2
+              ? 'A'
+              : tingkat <= 4
+                ? 'B'
+                : tingkat <= 6
+                  ? 'C'
+                  : tingkat <= 9
+                    ? 'D'
+                    : tingkat === 10
+                      ? 'E'
+                      : 'F';
+          const createdK = await createKelasFase({
+            fase,
+            tingkat,
+            nama_kelas: kelasNameClean,
+          });
+          resolvedKelasId = createdK.id;
+          kelasByName.set(kelasLower, createdK.id);
+          createdKelas += 1;
+        }
+
+        toInsert.push({
           semester_id: semId,
-          auto_create_master: autoCreateMaster,
-          rows: selectedVisibleRows.map((x) => x.row),
-        },
-      });
+          mapel_id: resolvedMapelId,
+          kelas_fase_id: resolvedKelasId,
+          hari: row.hari,
+          jam_ke: row.jam_ke || '1',
+          waktu_mulai: row.waktu_mulai || '',
+          waktu_selesai: row.waktu_selesai || '',
+          ruang: row.ruang || '',
+        });
+      }
+
+      const addedJadwal = await createBulkJadwalMengajar(currentUser.id, toInsert);
       setImportedRows([]);
       setRawTextPreview('');
       await onRefreshWorkspace();
       setMessage(
-        `Berhasil mengimpor ${res.addedJadwal} jadwal${
-          res.createdMapel > 0 ? `, membuat ${res.createdMapel} mapel baru` : ''
-        }${res.createdKelas > 0 ? `, dan ${res.createdKelas} kelas baru` : ''}.`
+        `Berhasil mengimpor ${addedJadwal} jadwal${
+          createdMapel > 0 ? `, membuat ${createdMapel} mapel baru` : ''
+        }${createdKelas > 0 ? `, dan ${createdKelas} kelas baru` : ''}.`
       );
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Gagal mengimpor jadwal.');
+      setError(formatFriendlyFirestoreError(err));
     } finally {
       setIsSavingBulk(false);
     }
@@ -602,9 +689,7 @@ export function JadwalPage({
                             <button
                               type="button"
                               onClick={() =>
-                                void apiRequest(`/api/jadwal/${j.id}`, {
-                                  method: 'DELETE',
-                                }).then(onRefreshWorkspace)
+                                void deleteJadwalMengajar(j.id).then(onRefreshWorkspace)
                               }
                               className="text-rose-600 hover:text-rose-800"
                             >

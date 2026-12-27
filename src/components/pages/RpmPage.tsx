@@ -1,6 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { AlertCircle, Bot, CheckCircle2, Plus, Trash2 } from 'lucide-react';
 import { apiRequest, ApiError } from '../../lib/api';
+import { formatFriendlyFirestoreError } from '../../lib/firebase';
+import { createRpmDokumen, deleteRpmDokumen } from '../../lib/firestoreStore';
 import type { AiStatus, PublicUser, WorkspaceSnapshot } from '../../types/domain';
 import { PrintHeaderF4, PrintSignatureF4 } from '../common/PrintShellF4';
 import { QuickAddMapel } from '../common/QuickAddMapel';
@@ -96,21 +98,18 @@ export function RpmPage({
     setError(null);
     setMessage(null);
     try {
-      await apiRequest('/api/rpm', {
-        method: 'POST',
-        body: {
-          mapel_id: mapelId,
-          kelas_fase_id: kelasId,
-          semester_id: semId,
-          atp_id: atpId || null,
-          judul,
-          model_pembelajaran: model,
-          alokasi_waktu: alokasi,
-          tujuan_pembelajaran: tujuan,
-          langkah_pembelajaran: langkah,
-          asesmen,
-          refleksi,
-        },
+      await createRpmDokumen(currentUser.id, {
+        mapel_id: mapelId,
+        kelas_fase_id: kelasId,
+        semester_id: semId,
+        atp_id: atpId || null,
+        judul,
+        model_pembelajaran: model,
+        alokasi_waktu: alokasi,
+        tujuan_pembelajaran: tujuan,
+        langkah_pembelajaran: langkah,
+        asesmen,
+        refleksi,
       });
       setJudul('');
       setModel('');
@@ -119,9 +118,9 @@ export function RpmPage({
       setAsesmen('');
       setRefleksi('');
       await onRefreshWorkspace();
-      setMessage('Dokumen RPM berhasil disimpan.');
+      setMessage('Dokumen RPM berhasil disimpan permanen.');
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Gagal menyimpan RPM.');
+      setError(formatFriendlyFirestoreError(err));
     }
   };
 
@@ -327,9 +326,7 @@ export function RpmPage({
                   <button
                     type="button"
                     onClick={() =>
-                      void apiRequest(`/api/rpm/${rpm.id}`, { method: 'DELETE' }).then(
-                        onRefreshWorkspace
-                      )
+                      void deleteRpmDokumen(rpm.id).then(onRefreshWorkspace)
                     }
                     className="no-print text-rose-600 hover:text-rose-800"
                     aria-label={`Hapus ${rpm.judul}`}

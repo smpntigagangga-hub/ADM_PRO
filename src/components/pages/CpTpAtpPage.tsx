@@ -1,6 +1,15 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { AlertCircle, Bot, CheckCircle2, Plus, Trash2 } from 'lucide-react';
 import { apiRequest, ApiError } from '../../lib/api';
+import { formatFriendlyFirestoreError } from '../../lib/firebase';
+import {
+  createCp,
+  createTp,
+  deleteAtpCascade,
+  deleteCpCascade,
+  deleteTpCascade,
+  saveAtpBatch,
+} from '../../lib/firestoreStore';
 import type {
   AiStatus,
   FaseKurikulum,
@@ -73,24 +82,21 @@ export function CpTpAtpPage({
     setError(null);
     setMessage(null);
     try {
-      const res = await apiRequest<{ record: { id: string } }>('/api/cp', {
-        method: 'POST',
-        body: {
-          mapel_id: mapelId,
-          fase,
-          elemen,
-          materi_esensial: materiEsensial,
-          deskripsi: cpDeskripsi,
-        },
+      const record = await createCp(currentUser.id, {
+        mapel_id: mapelId,
+        fase,
+        elemen,
+        materi_esensial: materiEsensial,
+        deskripsi: cpDeskripsi,
       });
       setElemen('');
       setMateriEsensial('');
       setCpDeskripsi('');
-      setSelectedCpId(res.record.id);
+      setSelectedCpId(record.id);
       await onRefreshWorkspace();
-      setMessage('Elemen, CP, dan Materi Esensial berhasil disimpan.');
+      setMessage('Elemen, CP, dan Materi Esensial berhasil disimpan permanen.');
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Gagal menyimpan CP.');
+      setError(formatFriendlyFirestoreError(err));
     }
   };
 
@@ -99,15 +105,12 @@ export function CpTpAtpPage({
     setError(null);
     setMessage(null);
     try {
-      await apiRequest('/api/tp', {
-        method: 'POST',
-        body: {
-          cp_id: selectedCpId,
-          kode_tp: kodeTp,
-          kompetensi,
-          lingkup_materi: lingkupMateri,
-          deskripsi_lengkap: tpDeskripsi,
-        },
+      await createTp(currentUser.id, {
+        cp_id: selectedCpId,
+        kode_tp: kodeTp,
+        kompetensi,
+        lingkup_materi: lingkupMateri,
+        deskripsi_lengkap: tpDeskripsi,
       });
       setKodeTp('');
       setKompetensi('');
@@ -116,7 +119,7 @@ export function CpTpAtpPage({
       await onRefreshWorkspace();
       setMessage('Tujuan Pembelajaran (TP) berhasil ditambahkan.');
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Gagal menyimpan TP.');
+      setError(formatFriendlyFirestoreError(err));
     }
   };
 
@@ -157,20 +160,21 @@ export function CpTpAtpPage({
     if (draftAtp.length === 0) return;
     setError(null);
     try {
-      await apiRequest('/api/atp/batch-save', {
-        method: 'POST',
-        body: {
-          items: draftAtp,
+      await saveAtpBatch(
+        currentUser.id,
+        {
           tahun_ajaran_id: taId,
           kelas_fase_id: kelasId,
           semester_id: semId,
+          items: draftAtp,
         },
-      });
+        workspace.atp
+      );
       setDraftAtp([]);
       await onRefreshWorkspace();
-      setMessage('ATP berhasil disimpan dan siap didistribusikan ke Promes.');
+      setMessage('ATP berhasil disimpan permanen dan siap didistribusikan ke Promes.');
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Gagal menyimpan ATP.');
+      setError(formatFriendlyFirestoreError(err));
     }
   };
 
@@ -182,24 +186,29 @@ export function CpTpAtpPage({
     setError(null);
     const nextUrutan = workspace.atp.length + 1;
     try {
-      await apiRequest('/api/atp', {
-        method: 'POST',
-        body: {
-          tp_id: tpId,
+      await saveAtpBatch(
+        currentUser.id,
+        {
           tahun_ajaran_id: taId,
           kelas_fase_id: kelasId,
           semester_id: semId,
-          urutan: nextUrutan,
-          alokasi_jp: 4,
-          catatan_alur: activeCp
-            ? `Acuan: ${activeCp.elemen} · ${activeCp.materi_esensial || '-'}`
-            : '',
+          items: [
+            {
+              tp_id: tpId,
+              urutan: nextUrutan,
+              alokasi_jp: 4,
+              catatan_alur: activeCp
+                ? `Acuan: ${activeCp.elemen} · ${activeCp.materi_esensial || '-'}`
+                : '',
+            },
+          ],
         },
-      });
+        workspace.atp
+      );
       await onRefreshWorkspace();
       setMessage('TP dimasukkan ke ATP.');
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Gagal menambah ke ATP.');
+      setError(formatFriendlyFirestoreError(err));
     }
   };
 
@@ -554,9 +563,7 @@ export function CpTpAtpPage({
                         <button
                           type="button"
                           onClick={() =>
-                            void apiRequest(`/api/cp/${c.id}`, { method: 'DELETE' }).then(
-                              onRefreshWorkspace
-                            )
+                            void deleteCpCascade(c.id, workspace).then(onRefreshWorkspace)
                           }
                           className="text-rose-600 hover:text-rose-800"
                         >
@@ -604,9 +611,7 @@ export function CpTpAtpPage({
                       <button
                         type="button"
                         onClick={() =>
-                          void apiRequest(`/api/tp/${t.id}`, { method: 'DELETE' }).then(
-                            onRefreshWorkspace
-                          )
+                          void deleteTpCascade(t.id, workspace).then(onRefreshWorkspace)
                         }
                         className="text-rose-600 hover:text-rose-800"
                       >
@@ -657,9 +662,7 @@ export function CpTpAtpPage({
                         <button
                           type="button"
                           onClick={() =>
-                            void apiRequest(`/api/atp/${a.id}`, { method: 'DELETE' }).then(
-                              onRefreshWorkspace
-                            )
+                            void deleteAtpCascade(a.id, workspace).then(onRefreshWorkspace)
                           }
                           className="text-rose-600 hover:text-rose-800"
                         >

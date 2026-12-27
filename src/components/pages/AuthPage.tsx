@@ -1,5 +1,11 @@
 import { useState, type FormEvent } from 'react';
 import {
+  createUserWithEmailAndPassword,
+  sendEmailVerification,
+  signInWithEmailAndPassword,
+  signInWithPopup,
+} from 'firebase/auth';
+import {
   AlertCircle,
   CheckCircle2,
   Clock,
@@ -9,19 +15,25 @@ import {
   UserPlus,
 } from 'lucide-react';
 import deskPhoto from '../../assets/images/adm_pro_desk_photo_1798356510967.jpg';
-import { apiRequest, ApiError } from '../../lib/api';
+import {
+  BOOTSTRAPPED_ADMIN_EMAIL,
+  auth,
+  formatFriendlyFirestoreError,
+  googleProvider,
+} from '../../lib/firebase';
+import {
+  createTeacherProfile,
+  ensureBootstrappedAdminProfile,
+  getUserProfile,
+} from '../../lib/firestoreStore';
 import { LANDING_THEMES } from '../../lib/landingThemes';
-import type {
-  AuthSetupStatus,
-  LandingPageConfig,
-  PublicUser,
-} from '../../types/domain';
+import type { LandingPageConfig, PublicUser } from '../../types/domain';
 import { BrandLogo } from '../common/BrandLogo';
 
 interface AuthPageProps {
-  readonly setupStatus: AuthSetupStatus;
   readonly landingConfig: LandingPageConfig;
-  readonly onAuthenticated: (token: string, user: PublicUser) => void;
+  readonly externalError: string | null;
+  readonly onUserReady: (user: PublicUser) => void;
   readonly pendingUser: PublicUser | null;
   readonly onLogout: () => void;
 }
@@ -39,17 +51,45 @@ function getInitialAuthMode(): AuthMode {
   return 'login';
 }
 
+function mapFirebaseAuthError(err: unknown): string {
+  const code =
+    err && typeof err === 'object' && 'code' in err
+      ? String((err as { code?: unknown }).code ?? '')
+      : '';
+  switch (code) {
+    case 'auth/operation-not-allowed':
+      return 'Metode login Email/Password belum diaktifkan di Firebase Console (Build → Authentication → Sign-in method → Email/Password → Aktifkan). Admin tetap dapat masuk memakai tombol "Masuk dengan Google".';
+    case 'auth/email-already-in-use':
+      return 'Email ini sudah terdaftar. Silakan gunakan tab Masuk atau gunakan email lain.';
+    case 'auth/invalid-email':
+      return 'Format alamat email tidak valid.';
+    case 'auth/weak-password':
+      return 'Password terlalu lemah (minimal 6–8 karakter).';
+    case 'auth/invalid-credential':
+    case 'auth/wrong-password':
+    case 'auth/user-not-found':
+      return 'Email atau password salah.';
+    case 'auth/too-many-requests':
+      return 'Terlalu banyak percobaan login. Silakan tunggu beberapa menit lalu coba lagi.';
+    case 'auth/popup-closed-by-user':
+      return 'Jendela masuk Google ditutup sebelum selesai.';
+    case 'auth/popup-blocked':
+      return 'Browser memblokir jendela login Google. Izinkan pop-up untuk situs ini lalu coba lagi.';
+    case 'auth/unauthorized-domain':
+      return 'Domain ini belum ditambahkan ke Authorized domains di Firebase Authentication Console.';
+    default:
+      return formatFriendlyFirestoreError(err);
+  }
+}
+
 export function AuthPage({
-  setupStatus,
   landingConfig,
-  onAuthenticated,
+  externalError,
+  onUserReady,
   pendingUser,
   onLogout,
 }: AuthPageProps) {
   const [mode, setMode] = useState<AuthMode>(getInitialAuthMode);
-  const [showRegisterDuringSetup, setShowRegisterDuringSetup] = useState(
-    () => getInitialAuthMode() === 'register'
-  );
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
@@ -108,22 +148,40 @@ export function AuthPage({
     );
   }
 
-  const handleAdminSetup = async (e: FormEvent) => {
-    e.preventDefault();
+  const handleGoogleSignIn = async () => {
     setErrorMessage(null);
     setSuccessMessage(null);
     setIsSubmitting(true);
     try {
-      const result = await apiRequest<{ token: string; user: PublicUser }>(
-        '/api/auth/setup-admin',
-        {
-          method: 'POST',
-          body: { name, email, nip, password },
-        }
+      const cred = await signInWithPopup(auth, googleProvider);
+      const fbUser = cred.user;
+      const isBootstrappedAdmin =
+        fbUser.emailVerified &&
+        (fbUser.email ?? '').toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase();
+
+      if (isBootstrappedAdmin) {
+        const adminProfile = await ensureBootstrappedAdminProfile(fbUser);
+        onUserReady(adminProfile);
+        return;
+      }
+
+      const existing = await getUserProfile(fbUser.uid);
+      if (existing) {
+        onUserReady(existing);
+        return;
+      }
+
+      const newProfile = await createTeacherProfile(fbUser, {
+        name: fbUser.displayName || 'Guru',
+        nip: '',
+        mata_pelajaran_utama: 'Umum',
+      });
+      setSuccessMessage(
+        'Akun berhasil terdaftar dan menunggu persetujuan Admin sebelum dapat mengakses ruang kerja.'
       );
-      onAuthenticated(result.token, result.user);
+      onUserReady(newProfile);
     } catch (err) {
-      setErrorMessage(err instanceof ApiError ? err.message : 'Gagal membuat akun Admin.');
+      setErrorMessage(mapFirebaseAuthError(err));
     } finally {
       setIsSubmitting(false);
     }
@@ -135,16 +193,25 @@ export function AuthPage({
     setSuccessMessage(null);
     setIsSubmitting(true);
     try {
-      const result = await apiRequest<{ token: string; user: PublicUser }>(
-        '/api/auth/login',
-        {
-          method: 'POST',
-          body: { email, password },
-        }
+      const cred = await signInWithEmailAndPassword(
+        auth,
+        email.trim().toLowerCase(),
+        password
       );
-      onAuthenticated(result.token, result.user);
+      const fbUser = cred.user;
+      const existing = await getUserProfile(fbUser.uid);
+      if (existing) {
+        onUserReady(existing);
+        return;
+      }
+      const created = await createTeacherProfile(fbUser, {
+        name: fbUser.displayName || fbUser.email?.split('@')[0] || 'Guru',
+        nip: '',
+        mata_pelajaran_utama: 'Umum',
+      });
+      onUserReady(created);
     } catch (err) {
-      setErrorMessage(err instanceof ApiError ? err.message : 'Gagal masuk ke aplikasi.');
+      setErrorMessage(mapFirebaseAuthError(err));
     } finally {
       setIsSubmitting(false);
     }
@@ -154,36 +221,46 @@ export function AuthPage({
     e.preventDefault();
     setErrorMessage(null);
     setSuccessMessage(null);
+
+    if (name.trim().length < 2) {
+      setErrorMessage('Nama lengkap minimal 2 karakter.');
+      return;
+    }
+    if (password.length < 8) {
+      setErrorMessage('Password minimal 8 karakter.');
+      return;
+    }
+
     setIsSubmitting(true);
     try {
-      const result = await apiRequest<{ message: string; user: PublicUser }>(
-        '/api/auth/register',
-        {
-          method: 'POST',
-          body: {
-            name,
-            email,
-            nip,
-            mata_pelajaran_utama: mapel,
-            password,
-          },
-        }
+      const cred = await createUserWithEmailAndPassword(
+        auth,
+        email.trim().toLowerCase(),
+        password
       );
-      setSuccessMessage(result.message);
-      setMode('login');
-      setShowRegisterDuringSetup(false);
+      try {
+        await sendEmailVerification(cred.user);
+      } catch {
+        // Email verifikasi opsional bila kuota email Firebase dibatasi
+      }
+      const profile = await createTeacherProfile(cred.user, {
+        name: name.trim(),
+        nip: nip.trim(),
+        mata_pelajaran_utama: mapel.trim() || 'Umum',
+      });
       setPassword('');
+      setSuccessMessage(
+        'Pendaftaran berhasil dikirim! Akun Anda menunggu persetujuan Admin sebelum dapat digunakan.'
+      );
+      onUserReady(profile);
     } catch (err) {
-      setErrorMessage(err instanceof ApiError ? err.message : 'Gagal mendaftar.');
+      setErrorMessage(mapFirebaseAuthError(err));
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  const isRegisterView = setupStatus.needsAdminSetup
-    ? showRegisterDuringSetup
-    : mode === 'register';
-
+  const isRegisterView = mode === 'register';
   const themeStyle = LANDING_THEMES[landingConfig.theme] ?? LANDING_THEMES.ocean;
   const bannerImage = landingConfig.banner_url || deskPhoto;
   const hasDeveloperInfo = Boolean(
@@ -192,6 +269,7 @@ export function AuthPage({
       landingConfig.developer_contact ||
       landingConfig.developer_bio
   );
+  const shownError = errorMessage || externalError;
 
   return (
     <div className="min-h-screen bg-slate-50 px-4 py-8 sm:py-12">
@@ -243,205 +321,68 @@ export function AuthPage({
           ) : null}
         </div>
 
-        {/* Panel Kanan: Form Setup Admin Pertama / Login / Daftar Guru */}
+        {/* Panel Kanan: Form Login / Daftar Guru / Masuk Admin */}
         <div className="flex flex-col justify-center p-6 sm:p-8 lg:col-span-7 lg:p-10">
-          {setupStatus.needsAdminSetup && !isRegisterView ? (
-            <div>
-              <div className="inline-flex rounded-xl bg-slate-100 p-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowRegisterDuringSetup(false);
-                    setErrorMessage(null);
-                  }}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-white px-4 py-2 text-xs font-semibold text-slate-900 shadow-xs whitespace-nowrap"
-                >
-                  <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Setup Admin Pertama</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowRegisterDuringSetup(true);
-                    setErrorMessage(null);
-                    setSuccessMessage(null);
-                  }}
-                  className="inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold text-slate-600 transition-colors hover:text-slate-900 whitespace-nowrap"
-                >
-                  <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Daftar Guru</span>
-                </button>
-              </div>
-
-              <h2 className="mt-5 text-2xl font-bold tracking-tight text-slate-900">
-                {landingConfig.setup_title}
-              </h2>
-              <p className="mt-1.5 text-sm leading-relaxed text-slate-600">
-                {landingConfig.setup_subtitle}
-              </p>
-
-              {successMessage ? (
-                <div className="mt-4 flex items-start gap-2 rounded-xl bg-emerald-50 px-3.5 py-3 text-xs text-emerald-800">
-                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
-                  <span>{successMessage}</span>
-                </div>
-              ) : null}
-
-              <form onSubmit={handleAdminSetup} className="mt-5 space-y-4">
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    Nama Lengkap Admin
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder="Contoh: Kepala Tata Usaha / Admin Kurikulum"
-                    className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-sky-600 focus:outline-none"
-                  />
-                </div>
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold text-slate-700">
-                      Email Admin
-                    </label>
-                    <input
-                      type="email"
-                      required
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      placeholder="admin@sekolah.sch.id"
-                      className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-sky-600 focus:outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold text-slate-700">
-                      NIP (Opsional)
-                    </label>
-                    <input
-                      type="text"
-                      value={nip}
-                      onChange={(e) => setNip(e.target.value)}
-                      placeholder="Opsional"
-                      className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-sky-600 focus:outline-none"
-                    />
-                  </div>
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    Password Admin (minimal 8 karakter)
-                  </label>
-                  <input
-                    type="password"
-                    required
-                    minLength={8}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Buat password yang kuat"
-                    className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-sky-600 focus:outline-none"
-                  />
-                </div>
-
-                {errorMessage ? (
-                  <div className="flex items-start gap-2 rounded-xl bg-rose-50 px-3.5 py-2.5 text-xs text-rose-800">
-                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-                    <span>{errorMessage}</span>
-                  </div>
-                ) : null}
-
-                <button
-                  type="submit"
-                  disabled={isSubmitting}
-                  className={`w-full rounded-xl px-5 py-2.5 text-sm font-semibold text-white transition-colors disabled:opacity-60 ${themeStyle.primaryButtonClass}`}
-                >
-                  {isSubmitting ? 'Menyimpan...' : 'Buat Akun Admin & Masuk'}
-                </button>
-              </form>
+          <div>
+            <div className="inline-flex rounded-xl bg-slate-100 p-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setMode('login');
+                  setErrorMessage(null);
+                }}
+                className={`rounded-lg px-4 py-2 text-xs font-semibold transition-colors whitespace-nowrap ${
+                  mode === 'login'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Masuk
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMode('register');
+                  setErrorMessage(null);
+                  setSuccessMessage(null);
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold transition-colors whitespace-nowrap ${
+                  isRegisterView
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Daftar Guru</span>
+              </button>
             </div>
-          ) : (
-            <div>
-              <div className="inline-flex rounded-xl bg-slate-100 p-1">
-                {setupStatus.needsAdminSetup ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowRegisterDuringSetup(false);
-                      setErrorMessage(null);
-                    }}
-                    className="inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold text-slate-600 transition-colors hover:text-slate-900 whitespace-nowrap"
-                  >
-                    <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Setup Admin Pertama</span>
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMode('login');
-                      setErrorMessage(null);
-                    }}
-                    className={`rounded-lg px-4 py-2 text-xs font-semibold transition-colors whitespace-nowrap ${
-                      mode === 'login'
-                        ? 'bg-white text-slate-900 shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    Masuk
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMode('register');
-                    setShowRegisterDuringSetup(true);
-                    setErrorMessage(null);
-                    setSuccessMessage(null);
-                  }}
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold transition-colors whitespace-nowrap ${
-                    isRegisterView
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Daftar Guru</span>
-                </button>
+
+            <h2 className="mt-5 text-2xl font-bold tracking-tight text-slate-900">
+              {isRegisterView ? landingConfig.register_title : landingConfig.login_title}
+            </h2>
+            <p className="mt-1 text-sm text-slate-600">
+              {isRegisterView
+                ? landingConfig.register_subtitle
+                : landingConfig.login_subtitle}
+            </p>
+
+            {successMessage ? (
+              <div className="mt-4 flex items-start gap-2 rounded-xl bg-emerald-50 px-3.5 py-3 text-xs text-emerald-800">
+                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>{successMessage}</span>
               </div>
+            ) : null}
 
-              <h2 className="mt-5 text-2xl font-bold tracking-tight text-slate-900">
-                {isRegisterView ? landingConfig.register_title : landingConfig.login_title}
-              </h2>
-              <p className="mt-1 text-sm text-slate-600">
-                {isRegisterView
-                  ? landingConfig.register_subtitle
-                  : landingConfig.login_subtitle}
-              </p>
+            {shownError ? (
+              <div className="mt-4 flex items-start gap-2 rounded-xl bg-rose-50 px-3.5 py-3 text-xs leading-relaxed text-rose-800">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>{shownError}</span>
+              </div>
+            ) : null}
 
-              {isRegisterView && setupStatus.needsAdminSetup ? (
-                <div className="mt-4 rounded-xl bg-amber-50 px-3.5 py-2.5 text-xs leading-relaxed text-amber-900">
-                  Catatan: Akun Admin utama belum dibuat. Guru tetap bisa mendaftar di
-                  sini, lalu pengelola sekolah perlu membuat akun Admin terlebih dahulu
-                  untuk menyetujui pendaftaran.
-                </div>
-              ) : null}
-
-              {successMessage ? (
-                <div className="mt-4 flex items-start gap-2 rounded-xl bg-emerald-50 px-3.5 py-3 text-xs text-emerald-800">
-                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
-                  <span>{successMessage}</span>
-                </div>
-              ) : null}
-
-              {errorMessage ? (
-                <div className="mt-4 flex items-start gap-2 rounded-xl bg-rose-50 px-3.5 py-3 text-xs text-rose-800">
-                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-                  <span>{errorMessage}</span>
-                </div>
-              ) : null}
-
-              {!isRegisterView ? (
-                <form onSubmit={handleLogin} className="mt-5 space-y-4">
+            {!isRegisterView ? (
+              <div className="mt-5 space-y-4">
+                <form onSubmit={handleLogin} className="space-y-4">
                   <div>
                     <label className="mb-1 block text-xs font-semibold text-slate-700">
                       Email
@@ -473,106 +414,125 @@ export function AuthPage({
                     disabled={isSubmitting}
                     className={`w-full rounded-xl px-5 py-2.5 text-sm font-semibold text-white transition-colors disabled:opacity-60 ${themeStyle.primaryButtonClass}`}
                   >
-                    {isSubmitting ? 'Memeriksa...' : 'Masuk'}
+                    {isSubmitting ? 'Memeriksa...' : 'Masuk dengan Email'}
                   </button>
-                  <p className="text-center text-xs text-slate-600">
-                    Belum punya akun guru?{' '}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMode('register');
-                        setShowRegisterDuringSetup(true);
-                        setErrorMessage(null);
-                        setSuccessMessage(null);
-                      }}
-                      className="font-semibold text-teal-700 underline-offset-2 hover:underline"
-                    >
-                      Daftar Guru secara manual
-                    </button>
-                  </p>
                 </form>
-              ) : (
-                <form onSubmit={handleRegister} className="mt-5 space-y-4">
+
+                <div className="relative flex items-center gap-3 py-1">
+                  <div className="h-px flex-1 bg-slate-200" />
+                  <span className="text-[11px] font-medium text-slate-400">
+                    atau khusus Admin
+                  </span>
+                  <div className="h-px flex-1 bg-slate-200" />
+                </div>
+
+                <button
+                  type="button"
+                  disabled={isSubmitting}
+                  onClick={() => void handleGoogleSignIn()}
+                  className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-5 py-2.5 text-sm font-semibold text-slate-800 transition-colors hover:bg-slate-50 disabled:opacity-60"
+                >
+                  <ShieldCheck className="h-4 w-4 text-sky-600" aria-hidden="true" />
+                  <span>Masuk dengan Google (Admin)</span>
+                </button>
+
+                <p className="text-center text-xs text-slate-600">
+                  Belum punya akun guru?{' '}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMode('register');
+                      setErrorMessage(null);
+                      setSuccessMessage(null);
+                    }}
+                    className="font-semibold text-teal-700 underline-offset-2 hover:underline"
+                  >
+                    Daftar Guru secara manual (tanpa akun Google)
+                  </button>
+                </p>
+              </div>
+            ) : (
+              <form onSubmit={handleRegister} className="mt-5 space-y-4">
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Nama Lengkap (beserta gelar jika perlu)
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="Masukkan nama lengkap Anda"
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-sky-600 focus:outline-none"
+                  />
+                </div>
+                <div className="grid gap-4 sm:grid-cols-2">
                   <div>
                     <label className="mb-1 block text-xs font-semibold text-slate-700">
-                      Nama Lengkap (beserta gelar jika perlu)
+                      Email
+                    </label>
+                    <input
+                      type="email"
+                      required
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="guru@sekolah.sch.id"
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-sky-600 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-700">
+                      NIP (Opsional)
+                    </label>
+                    <input
+                      type="text"
+                      value={nip}
+                      onChange={(e) => setNip(e.target.value)}
+                      placeholder="Kosongkan jika belum ada"
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-sky-600 focus:outline-none"
+                    />
+                  </div>
+                </div>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-700">
+                      Mata Pelajaran Utama
                     </label>
                     <input
                       type="text"
                       required
-                      value={name}
-                      onChange={(e) => setName(e.target.value)}
-                      placeholder="Masukkan nama lengkap Anda"
+                      value={mapel}
+                      onChange={(e) => setMapel(e.target.value)}
+                      placeholder="Mis. Matematika / IPA"
                       className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-sky-600 focus:outline-none"
                     />
                   </div>
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <div>
-                      <label className="mb-1 block text-xs font-semibold text-slate-700">
-                        Email
-                      </label>
-                      <input
-                        type="email"
-                        required
-                        value={email}
-                        onChange={(e) => setEmail(e.target.value)}
-                        placeholder="guru@sekolah.sch.id"
-                        className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-sky-600 focus:outline-none"
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-xs font-semibold text-slate-700">
-                        NIP (Opsional)
-                      </label>
-                      <input
-                        type="text"
-                        value={nip}
-                        onChange={(e) => setNip(e.target.value)}
-                        placeholder="Kosongkan jika belum ada"
-                        className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-sky-600 focus:outline-none"
-                      />
-                    </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-700">
+                      Password (min. 8 karakter)
+                    </label>
+                    <input
+                      type="password"
+                      required
+                      minLength={8}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="Minimal 8 karakter"
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-sky-600 focus:outline-none"
+                    />
                   </div>
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <div>
-                      <label className="mb-1 block text-xs font-semibold text-slate-700">
-                        Mata Pelajaran Utama
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={mapel}
-                        onChange={(e) => setMapel(e.target.value)}
-                        placeholder="Mis. Matematika / IPA"
-                        className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-sky-600 focus:outline-none"
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-xs font-semibold text-slate-700">
-                        Password (min. 8 karakter)
-                      </label>
-                      <input
-                        type="password"
-                        required
-                        minLength={8}
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
-                        placeholder="Minimal 8 karakter"
-                        className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-sky-600 focus:outline-none"
-                      />
-                    </div>
-                  </div>
-                  <button
-                    type="submit"
-                    disabled={isSubmitting}
-                    className="w-full rounded-xl bg-teal-600 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-teal-700 disabled:opacity-60"
-                  >
-                    {isSubmitting ? 'Mengirim pendaftaran...' : 'Kirim Pendaftaran Guru'}
-                  </button>
-                </form>
-              )}
-            </div>
-          )}
+                </div>
+                <button
+                  type="submit"
+                  disabled={isSubmitting}
+                  className="w-full rounded-xl bg-teal-600 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-teal-700 disabled:opacity-60"
+                >
+                  {isSubmitting ? 'Mengirim pendaftaran...' : 'Kirim Pendaftaran Guru'}
+                </button>
+              </form>
+            )}
+          </div>
+
           {hasDeveloperInfo || landingConfig.footer_note ? (
             <div className="mt-8 border-t border-slate-100 pt-5">
               {hasDeveloperInfo ? (

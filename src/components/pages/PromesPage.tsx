@@ -5,7 +5,12 @@ import {
   Lock,
   Wand2,
 } from 'lucide-react';
-import { apiRequest, ApiError } from '../../lib/api';
+import { formatFriendlyFirestoreError } from '../../lib/firebase';
+import {
+  autoFillPromesDistribution,
+  upsertPengaturanJp,
+  upsertPromesCell,
+} from '../../lib/firestoreStore';
 import {
   NAMA_BULAN,
   type PublicUser,
@@ -93,18 +98,19 @@ export function PromesPage({
     setJpPerMinggu(value);
     if (!mapelId || !kelasId || !semId) return;
     try {
-      await apiRequest('/api/pengaturan-jp', {
-        method: 'PUT',
-        body: {
+      await upsertPengaturanJp(
+        currentUser.id,
+        {
           mapel_id: mapelId,
           kelas_fase_id: kelasId,
           semester_id: semId,
           jp_per_minggu: value,
         },
-      });
+        workspace.pengaturan_mapel_kelas
+      );
       await onRefreshWorkspace();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Gagal menyimpan pengaturan JP.');
+      setError(formatFriendlyFirestoreError(err));
     }
   };
 
@@ -113,42 +119,43 @@ export function PromesPage({
     setError(null);
     setMessage(null);
     try {
-      await apiRequest('/api/promes/cell', {
-        method: 'PUT',
-        body: { atp_id: atpId, minggu_kalender_id: weekId, jp_digunakan: jp },
-      });
+      await upsertPromesCell(
+        currentUser.id,
+        { atp_id: atpId, minggu_kalender_id: weekId, jp_digunakan: jp },
+        workspace.promes_distribusi
+      );
       await onRefreshWorkspace();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Gagal menyimpan distribusi JP.');
+      setError(formatFriendlyFirestoreError(err));
     }
   };
 
   const handleAutoFill = async () => {
     if (!mapelId || !kelasId || !semId) return;
+    const effectiveWeeks = weeks.filter((w) => w.is_efektif);
     setError(null);
     setMessage(null);
     setIsAutoFilling(true);
     try {
-      const res = await apiRequest<{
-        allocatedCount: number;
-        overflowJp: number;
-        jpPerMinggu: number;
-      }>('/api/promes/auto-fill', {
-        method: 'POST',
-        body: { mapel_id: mapelId, kelas_fase_id: kelasId, semester_id: semId },
+      await autoFillPromesDistribution(currentUser.id, {
+        atpList: orderedAtps,
+        effectiveWeeks,
+        jpPerMinggu,
+        existingPromes: workspace.promes_distribusi,
       });
       await onRefreshWorkspace();
-      if (res.overflowJp > 0) {
+      const overflowJp = Math.max(0, totalAtpJp - effectiveWeeks.length * jpPerMinggu);
+      if (overflowJp > 0) {
         setError(
-          `Distribusi otomatis selesai, tetapi masih terdapat kelebihan ${res.overflowJp} JP yang tidak muat di minggu efektif semester ini.`
+          `Distribusi otomatis selesai, tetapi masih terdapat kelebihan ${overflowJp} JP yang tidak muat di minggu efektif semester ini.`
         );
       } else {
         setMessage(
-          `Susun Otomatis berhasil mengisi ${res.allocatedCount} sel pada minggu efektif (${res.jpPerMinggu} JP/minggu).`
+          `Susun Otomatis berhasil mengisi distribusi pada ${effectiveWeeks.length} minggu efektif (${jpPerMinggu} JP/minggu).`
         );
       }
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Gagal menyusun otomatis.');
+      setError(formatFriendlyFirestoreError(err));
     } finally {
       setIsAutoFilling(false);
     }

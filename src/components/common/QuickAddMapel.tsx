@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { AlertCircle, CheckCircle2, Plus, X } from 'lucide-react';
-import { apiRequest, ApiError } from '../../lib/api';
+import { formatFriendlyFirestoreError } from '../../lib/firebase';
+import { createMataPelajaran } from '../../lib/firestoreStore';
 import type { MataPelajaran } from '../../types/domain';
 
 interface QuickAddMapelProps {
@@ -29,25 +30,20 @@ export function QuickAddMapel({
     setSuccess(null);
     setSaving(true);
     try {
-      const res = await apiRequest<{ record: MataPelajaran }>(
-        '/api/master/mata-pelajaran',
-        {
-          method: 'POST',
-          body: { kode: kode.trim().toUpperCase(), nama: nama.trim() },
-        }
-      );
+      const record = await createMataPelajaran({
+        kode: kode.trim().toUpperCase(),
+        nama: nama.trim(),
+      });
       setKode('');
       setNama('');
-      await onCreated(res.record);
-      setSuccess(`Mata pelajaran "${res.record.nama}" ditambahkan.`);
+      await onCreated(record);
+      setSuccess(`Mata pelajaran "${record.nama}" ditambahkan.`);
       setTimeout(() => {
         setOpen(false);
         setSuccess(null);
       }, 900);
     } catch (err) {
-      setError(
-        err instanceof ApiError ? err.message : 'Gagal menambah mata pelajaran.'
-      );
+      setError(formatFriendlyFirestoreError(err));
     } finally {
       setSaving(false);
     }

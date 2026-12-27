@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { AlertCircle, CheckCircle2, Save, Trash2 } from 'lucide-react';
-import { apiRequest, ApiError } from '../../lib/api';
+import { formatFriendlyFirestoreError } from '../../lib/firebase';
+import { deleteMataPelajaran, saveSchoolProfile } from '../../lib/firestoreStore';
 import type { AiStatus, PublicUser, WorkspaceSnapshot } from '../../types/domain';
 import { PrintHeaderF4, PrintSignatureF4 } from '../common/PrintShellF4';
 
@@ -34,22 +35,19 @@ export function PengaturanPage({
     setError(null);
     setMessage(null);
     try {
-      await apiRequest('/api/school-profile', {
-        method: 'PUT',
-        body: {
-          nama_sekolah: namaSekolah,
-          npsn,
-          alamat,
-          kepala_sekolah: kepsek,
-          nip_kepala_sekolah: nipKepsek,
-          kota_ttd: kotaTtd,
-          tanggal_ttd: tanggalTtd,
-        },
+      await saveSchoolProfile({
+        nama_sekolah: namaSekolah,
+        npsn,
+        alamat,
+        kepala_sekolah: kepsek,
+        nip_kepala_sekolah: nipKepsek,
+        kota_ttd: kotaTtd,
+        tanggal_ttd: tanggalTtd,
       });
       await onRefreshWorkspace();
-      setMessage('Profil sekolah untuk kop & tanda tangan cetak F4 berhasil disimpan.');
+      setMessage('Profil sekolah untuk kop & tanda tangan cetak F4 berhasil disimpan permanen.');
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Gagal menyimpan profil sekolah.');
+      setError(formatFriendlyFirestoreError(err));
     }
   };
 
@@ -250,9 +248,7 @@ export function PengaturanPage({
                           <button
                             type="button"
                             onClick={() =>
-                              void apiRequest(`/api/master/mata-pelajaran/${m.id}`, {
-                                method: 'DELETE',
-                              }).then(onRefreshWorkspace)
+                              void deleteMataPelajaran(m.id).then(onRefreshWorkspace)
                             }
                             className="text-rose-600 hover:text-rose-800"
                             aria-label={`Hapus ${m.nama}`}
