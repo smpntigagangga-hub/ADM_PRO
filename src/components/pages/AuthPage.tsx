@@ -21,13 +21,27 @@ interface AuthPageProps {
 
 type AuthMode = 'login' | 'register';
 
+function getInitialAuthMode(): AuthMode {
+  if (typeof window === 'undefined') return 'login';
+  const params = new URLSearchParams(window.location.search);
+  const modeParam = params.get('mode')?.toLowerCase();
+  const hash = window.location.hash.toLowerCase();
+  if (modeParam === 'daftar' || modeParam === 'register' || hash === '#daftar') {
+    return 'register';
+  }
+  return 'login';
+}
+
 export function AuthPage({
   setupStatus,
   onAuthenticated,
   pendingUser,
   onLogout,
 }: AuthPageProps) {
-  const [mode, setMode] = useState<AuthMode>('login');
+  const [mode, setMode] = useState<AuthMode>(getInitialAuthMode);
+  const [showRegisterDuringSetup, setShowRegisterDuringSetup] = useState(
+    () => getInitialAuthMode() === 'register'
+  );
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
@@ -149,6 +163,7 @@ export function AuthPage({
       );
       setSuccessMessage(result.message);
       setMode('login');
+      setShowRegisterDuringSetup(false);
       setPassword('');
     } catch (err) {
       setErrorMessage(err instanceof ApiError ? err.message : 'Gagal mendaftar.');
@@ -156,6 +171,10 @@ export function AuthPage({
       setIsSubmitting(false);
     }
   };
+
+  const isRegisterView = setupStatus.needsAdminSetup
+    ? showRegisterDuringSetup
+    : mode === 'register';
 
   return (
     <div className="min-h-screen bg-slate-50 px-4 py-8 sm:py-12">
@@ -192,13 +211,35 @@ export function AuthPage({
 
         {/* Panel Kanan: Form Setup Admin Pertama / Login / Daftar Guru */}
         <div className="flex flex-col justify-center p-6 sm:p-8 lg:col-span-7 lg:p-10">
-          {setupStatus.needsAdminSetup ? (
+          {setupStatus.needsAdminSetup && !isRegisterView ? (
             <div>
-              <div className="flex items-center gap-2 text-sm font-semibold text-teal-700">
-                <ShieldCheck className="h-4 w-4" aria-hidden="true" />
-                <span>Pengaturan Pertama Kali</span>
+              <div className="inline-flex rounded-xl bg-slate-100 p-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowRegisterDuringSetup(false);
+                    setErrorMessage(null);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-white px-4 py-2 text-xs font-semibold text-slate-900 shadow-xs whitespace-nowrap"
+                >
+                  <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Setup Admin Pertama</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowRegisterDuringSetup(true);
+                    setErrorMessage(null);
+                    setSuccessMessage(null);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold text-slate-600 transition-colors hover:text-slate-900 whitespace-nowrap"
+                >
+                  <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Daftar Guru</span>
+                </button>
               </div>
-              <h2 className="mt-2 text-2xl font-bold tracking-tight text-slate-900">
+
+              <h2 className="mt-5 text-2xl font-bold tracking-tight text-slate-900">
                 Buat Akun Admin Utama
               </h2>
               <p className="mt-1.5 text-sm leading-relaxed text-slate-600">
@@ -207,7 +248,14 @@ export function AuthPage({
                 terkunci setelah Admin dibuat.
               </p>
 
-              <form onSubmit={handleAdminSetup} className="mt-6 space-y-4">
+              {successMessage ? (
+                <div className="mt-4 flex items-start gap-2 rounded-xl bg-emerald-50 px-3.5 py-3 text-xs text-emerald-800">
+                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+                  <span>{successMessage}</span>
+                </div>
+              ) : null}
+
+              <form onSubmit={handleAdminSetup} className="mt-5 space-y-4">
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-700">
                     Nama Lengkap Admin
@@ -282,29 +330,44 @@ export function AuthPage({
           ) : (
             <div>
               <div className="inline-flex rounded-xl bg-slate-100 p-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMode('login');
-                    setErrorMessage(null);
-                  }}
-                  className={`rounded-lg px-4 py-2 text-xs font-semibold transition-colors whitespace-nowrap ${
-                    mode === 'login'
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  Masuk
-                </button>
+                {setupStatus.needsAdminSetup ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowRegisterDuringSetup(false);
+                      setErrorMessage(null);
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold text-slate-600 transition-colors hover:text-slate-900 whitespace-nowrap"
+                  >
+                    <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Setup Admin Pertama</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMode('login');
+                      setErrorMessage(null);
+                    }}
+                    className={`rounded-lg px-4 py-2 text-xs font-semibold transition-colors whitespace-nowrap ${
+                      mode === 'login'
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Masuk
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => {
                     setMode('register');
+                    setShowRegisterDuringSetup(true);
                     setErrorMessage(null);
                     setSuccessMessage(null);
                   }}
                   className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold transition-colors whitespace-nowrap ${
-                    mode === 'register'
+                    isRegisterView
                       ? 'bg-white text-slate-900 shadow-xs'
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
@@ -315,13 +378,21 @@ export function AuthPage({
               </div>
 
               <h2 className="mt-5 text-2xl font-bold tracking-tight text-slate-900">
-                {mode === 'login' ? 'Masuk ke ADM_PRO' : 'Pendaftaran Akun Guru'}
+                {isRegisterView ? 'Pendaftaran Akun Guru' : 'Masuk ke ADM_PRO'}
               </h2>
               <p className="mt-1 text-sm text-slate-600">
-                {mode === 'login'
-                  ? 'Gunakan email dan password yang telah terdaftar.'
-                  : 'Daftar secara manual tanpa akun Google. Akun akan aktif setelah disetujui Admin.'}
+                {isRegisterView
+                  ? 'Daftar secara manual tanpa akun Google. Akun akan aktif setelah disetujui Admin.'
+                  : 'Gunakan email dan password yang telah terdaftar.'}
               </p>
+
+              {isRegisterView && setupStatus.needsAdminSetup ? (
+                <div className="mt-4 rounded-xl bg-amber-50 px-3.5 py-2.5 text-xs leading-relaxed text-amber-900">
+                  Catatan: Akun Admin utama belum dibuat. Guru tetap bisa mendaftar di
+                  sini, lalu pengelola sekolah perlu membuat akun Admin terlebih dahulu
+                  untuk menyetujui pendaftaran.
+                </div>
+              ) : null}
 
               {successMessage ? (
                 <div className="mt-4 flex items-start gap-2 rounded-xl bg-emerald-50 px-3.5 py-3 text-xs text-emerald-800">
@@ -337,7 +408,7 @@ export function AuthPage({
                 </div>
               ) : null}
 
-              {mode === 'login' ? (
+              {!isRegisterView ? (
                 <form onSubmit={handleLogin} className="mt-5 space-y-4">
                   <div>
                     <label className="mb-1 block text-xs font-semibold text-slate-700">
@@ -372,6 +443,21 @@ export function AuthPage({
                   >
                     {isSubmitting ? 'Memeriksa...' : 'Masuk'}
                   </button>
+                  <p className="text-center text-xs text-slate-600">
+                    Belum punya akun guru?{' '}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMode('register');
+                        setShowRegisterDuringSetup(true);
+                        setErrorMessage(null);
+                        setSuccessMessage(null);
+                      }}
+                      className="font-semibold text-teal-700 underline-offset-2 hover:underline"
+                    >
+                      Daftar Guru secara manual
+                    </button>
+                  </p>
                 </form>
               ) : (
                 <form onSubmit={handleRegister} className="mt-5 space-y-4">

@@ -1,6 +1,11 @@
+import { execFileSync } from 'node:child_process';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { XMLParser } from 'fast-xml-parser';
 import { createWorker } from 'tesseract.js';
-import { extractText } from 'unpdf';
+import { extractFormFields, extractText } from 'unpdf';
 import * as XLSX from 'xlsx';
 import type { HariBelajar } from '../src/types/domain.ts';
 
@@ -108,15 +113,19 @@ function deriveKodeMapel(nama: string, fallbackShort = ''): string {
   );
 }
 
-async function runOcrOnImage(buffer: Buffer): Promise<string> {
+async function createOcrWorker(): Promise<Awaited<ReturnType<typeof createWorker>>> {
   // Coba Bahasa Indonesia + Inggris; jika paket 'ind' tidak tersedia, fallback ke 'eng'.
+  try {
+    return await createWorker(['ind', 'eng']);
+  } catch {
+    return await createWorker('eng');
+  }
+}
+
+async function runOcrOnImage(buffer: Buffer): Promise<string> {
   let worker: Awaited<ReturnType<typeof createWorker>> | null = null;
   try {
-    try {
-      worker = await createWorker(['ind', 'eng']);
-    } catch {
-      worker = await createWorker('eng');
-    }
+    worker = await createOcrWorker();
     const { data } = await worker.recognize(buffer);
     return (data.text ?? '').trim().slice(0, MAX_TEXT_CHARS);
   } finally {
@@ -124,6 +133,204 @@ async function runOcrOnImage(buffer: Buffer): Promise<string> {
       await worker.terminate();
     }
   }
+}
+
+function collectTextValues(value: unknown, out: string[], depth = 0): void {
+  if (depth > 4 || out.length >= 200 || value === null || value === undefined) return;
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (trimmed) out.push(trimmed);
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      collectTextValues(item, out, depth + 1);
+    }
+    return;
+  }
+  if (typeof value === 'object') {
+    for (const [key, val] of Object.entries(value as Record<string, unknown>)) {
+      if (key === 'value' || key === 'fieldValue' || key === 'str' || key === 'text') {
+        collectTextValues(val, out, depth + 1);
+      } else if (typeof val === 'object' && val !== null) {
+        collectTextValues(val, out, depth + 1);
+      }
+    }
+  }
+}
+
+function pickLongest(candidates: readonly string[]): string {
+  let best = '';
+  for (const item of candidates) {
+    if (item.length > best.length) best = item;
+  }
+  return best;
+}
+
+/**
+ * Ekstraksi teks PDF 3 tahap otomatis agar PDF asli non-scan (Canva/CorelDRAW/vektor,
+ * custom CID font tanpa ToUnicode CMap, formulir PDF, atau PDF berbasis gambar) tetap terbaca.
+ */
+async function extractTextFromPdf(buffer: Buffer): Promise<FileExtractionResult> {
+  let stage1Text = '';
+  let stage2Text = '';
+  let stage3Text = '';
+
+  // Tahap 1: Teks langsung & form fields menggunakan unpdf
+  try {
+    const extracted = await extractText(new Uint8Array(buffer), { mergePages: true });
+    const baseText = (
+      typeof extracted.text === 'string' ? extracted.text : extracted.text.join('\n')
+    ).trim();
+    const parts: string[] = [];
+    if (baseText) parts.push(baseText);
+
+    try {
+      const formFields = await extractFormFields(new Uint8Array(buffer));
+      const fieldValues: string[] = [];
+      collectTextValues(formFields, fieldValues);
+      if (fieldValues.length > 0) {
+        parts.push(fieldValues.join('\n'));
+      }
+    } catch {
+      // Abaikan jika PDF tidak memiliki AcroForm atau struktur form tidak didukung.
+    }
+
+    stage1Text = parts.join('\n\n').trim().slice(0, MAX_TEXT_CHARS);
+    if (stage1Text.length >= 40) {
+      return { format: 'PDF (teks langsung)', text: stage1Text, warning: null };
+    }
+  } catch {
+    // Lanjut ke Tahap 2 (Ghostscript).
+  }
+
+  // Siapkan folder temp terisolasi di bawah os.tmpdir() untuk Tahap 2 & 3
+  const tmpBase = fs.realpathSync(os.tmpdir());
+  const tempDir = fs.mkdtempSync(path.join(tmpBase, 'adm-pdf-'));
+  const isSafeTempDir = tempDir.startsWith(tmpBase + path.sep);
+  const tempPdfPath = path.join(tempDir, `doc-${crypto.randomBytes(6).toString('hex')}.pdf`);
+
+  try {
+    if (!isSafeTempDir) {
+      throw new Error('Lokasi direktori sementara tidak valid.');
+    }
+    fs.writeFileSync(tempPdfPath, buffer);
+
+    // Tahap 2: Ghostscript txtwrite ke file terpisah agar pesan warning/error stdout tidak tercampur
+    const txtOutPath = path.join(tempDir, 'out.txt');
+    try {
+      execFileSync(
+        'gs',
+        [
+          '-q',
+          '-dNOPAUSE',
+          '-dBATCH',
+          '-dSAFER',
+          '-sDEVICE=txtwrite',
+          `-sOutputFile=${txtOutPath}`,
+          tempPdfPath,
+        ],
+        {
+          encoding: 'utf8',
+          timeout: 25_000,
+          maxBuffer: 5 * 1024 * 1024,
+          stdio: ['ignore', 'pipe', 'pipe'],
+        }
+      );
+      if (fs.existsSync(txtOutPath)) {
+        const rawTxt = fs.readFileSync(txtOutPath, 'utf8');
+        stage2Text = rawTxt
+          .split(/\r?\n/)
+          .filter((line) => !line.trimStart().startsWith('****'))
+          .join('\n')
+          .trim()
+          .slice(0, MAX_TEXT_CHARS);
+      }
+      if (stage2Text.length >= 40) {
+        return { format: 'PDF (Ghostscript)', text: stage2Text, warning: null };
+      }
+    } catch {
+      // Lanjut ke Tahap 3 (OCR otomatis).
+    }
+
+    // Tahap 3: Render halaman 1–5 menjadi PNG (180 DPI) lalu jalankan OCR otomatis
+    try {
+      const pagePattern = path.join(tempDir, 'page-%d.png');
+      execFileSync(
+        'gs',
+        [
+          '-q',
+          '-dNOPAUSE',
+          '-dBATCH',
+          '-dSAFER',
+          '-sDEVICE=png16m',
+          '-r180',
+          '-dFirstPage=1',
+          '-dLastPage=5',
+          `-sOutputFile=${pagePattern}`,
+          tempPdfPath,
+        ],
+        {
+          timeout: 30_000,
+          maxBuffer: 5 * 1024 * 1024,
+          stdio: ['ignore', 'pipe', 'pipe'],
+        }
+      );
+
+      const pageFiles = fs
+        .readdirSync(tempDir)
+        .filter((f) => /^page-\d+\.png$/.test(f))
+        .sort((a, b) => {
+          const numA = Number(a.match(/\d+/)?.[0] ?? '0');
+          const numB = Number(b.match(/\d+/)?.[0] ?? '0');
+          return numA - numB;
+        });
+
+      if (pageFiles.length > 0) {
+        let worker: Awaited<ReturnType<typeof createWorker>> | null = null;
+        try {
+          worker = await createOcrWorker();
+          const ocrParts: string[] = [];
+          for (let i = 0; i < pageFiles.length; i += 1) {
+            const fileName = pageFiles[i];
+            if (!fileName) continue;
+            const imgPath = path.join(tempDir, fileName);
+            const imgBuffer = fs.readFileSync(imgPath);
+            const { data } = await worker.recognize(imgBuffer);
+            const pageText = (data.text ?? '').trim();
+            if (pageText) {
+              ocrParts.push(
+                pageFiles.length > 1 ? `--- Halaman ${i + 1} ---\n${pageText}` : pageText
+              );
+            }
+          }
+          stage3Text = ocrParts.join('\n\n').trim().slice(0, MAX_TEXT_CHARS);
+          if (stage3Text.length >= 20) {
+            return { format: 'PDF (OCR otomatis)', text: stage3Text, warning: null };
+          }
+        } finally {
+          if (worker) {
+            await worker.terminate();
+          }
+        }
+      }
+    } catch {
+      // Abaikan dan gunakan hasil terbaik yang tersedia di Tahap 4.
+    }
+  } finally {
+    if (isSafeTempDir) {
+      fs.rmSync(tempDir, { recursive: true, force: true });
+    }
+  }
+
+  // Tahap 4: Kembalikan teks terpanjang yang berhasil dibaca dengan peringatan jujur
+  const bestText = pickLongest([stage1Text, stage2Text, stage3Text]);
+  const warning =
+    bestText.length === 0
+      ? 'Teks pada PDF tidak dapat dibaca otomatis (mungkin PDF terproteksi kata sandi, terenkripsi, atau berisi grafik vektor dengan resolusi sangat rendah). Coba buka PDF tersebut, ambil screenshot (PNG/JPG) yang tajam, atau tempel teksnya secara manual.'
+      : 'Teks yang terbaca dari PDF sangat terbatas (mungkin sebagian halaman berupa grafik vektor, font khusus, atau hasil scan buram). Silakan periksa/lengkapi teks di bawah atau unggah screenshot (PNG/JPG) halaman yang kurang terbaca.';
+
+  return { format: 'PDF', text: bestText, warning };
 }
 
 function workbookToText(buffer: Buffer): string {
@@ -153,15 +360,7 @@ export async function extractTextFromUploadedFile(
   const lowerMime = mimeType.toLowerCase();
 
   if (ext === 'pdf' || lowerMime === 'application/pdf') {
-    const extracted = await extractText(new Uint8Array(buffer), { mergePages: true });
-    const text = (typeof extracted.text === 'string' ? extracted.text : extracted.text.join('\n'))
-      .trim()
-      .slice(0, MAX_TEXT_CHARS);
-    const warning =
-      text.length < 25
-        ? 'Teks yang terbaca dari PDF sangat sedikit (kemungkinan PDF hasil scan gambar). Anda dapat mengunggah foto/screenshot halaman tersebut (PNG/JPG) agar dibaca dengan OCR.'
-        : null;
-    return { format: 'PDF', text, warning };
+    return extractTextFromPdf(buffer);
   }
 
   if (

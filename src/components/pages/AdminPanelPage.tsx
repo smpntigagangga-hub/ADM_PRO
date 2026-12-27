@@ -3,7 +3,9 @@ import {
   AlertCircle,
   Check,
   CheckCircle2,
+  Copy,
   Database,
+  Link2,
   Plus,
   RotateCcw,
   Trash2,
@@ -41,6 +43,21 @@ export function AdminPanelPage({
   const [error, setError] = useState<string | null>(null);
   const [rejectingId, setRejectingId] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState('');
+  const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'failed'>('idle');
+
+  const registerUrl =
+    typeof window !== 'undefined' ? `${window.location.origin}/?mode=daftar` : '/?mode=daftar';
+
+  const handleCopyRegisterUrl = async () => {
+    try {
+      await navigator.clipboard.writeText(registerUrl);
+      setCopyStatus('copied');
+      window.setTimeout(() => setCopyStatus('idle'), 2500);
+    } catch {
+      setCopyStatus('failed');
+      window.setTimeout(() => setCopyStatus('idle'), 3500);
+    }
+  };
 
   // Form Master Data
   const [taNama, setTaNama] = useState('');
@@ -268,13 +285,54 @@ export function AdminPanelPage({
         ) : null}
 
         {tab === 'guru' ? (
-          <div className="mt-6">
+          <div className="mt-6 space-y-4">
+            <div className="no-print flex flex-col gap-3 rounded-xl border border-teal-200/80 bg-teal-50/60 p-4 sm:flex-row sm:items-center sm:justify-between">
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 text-xs font-bold text-teal-900">
+                  <Link2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>Tautan Halaman Pendaftaran Guru (Non-Admin)</span>
+                </div>
+                <p className="mt-1 text-xs leading-relaxed text-teal-800">
+                  Bagikan tautan berikut agar guru dapat mendaftar secara manual tanpa
+                  akun Google. Akun yang mendaftar akan muncul di tabel bawah untuk Anda
+                  setujui.
+                </p>
+                <p className="mt-1.5 truncate font-mono text-xs text-teal-950">
+                  {registerUrl}
+                </p>
+                {copyStatus === 'failed' ? (
+                  <p className="mt-1 text-xs text-amber-800">
+                    Browser menolak salin otomatis — silakan blok dan salin tautan di atas
+                    secara manual.
+                  </p>
+                ) : null}
+              </div>
+              <button
+                type="button"
+                onClick={() => void handleCopyRegisterUrl()}
+                className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-teal-800 whitespace-nowrap"
+              >
+                {copyStatus === 'copied' ? (
+                  <>
+                    <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Tersalin!</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Salin Tautan</span>
+                  </>
+                )}
+              </button>
+            </div>
+
             {loadingUsers ? (
               <p className="text-sm text-slate-500">Memuat daftar akun guru...</p>
             ) : teacherUsers.length === 0 ? (
               <div className="rounded-xl bg-slate-50 px-5 py-8 text-center text-sm text-slate-600">
-                Belum ada guru yang mendaftar secara manual. Guru dapat mendaftar melalui
-                tombol <strong>Daftar Guru</strong> pada halaman masuk.
+                Belum ada guru yang mendaftar secara manual. Bagikan tautan{' '}
+                <strong className="font-mono text-xs">/?mode=daftar</strong> di atas atau
+                arahkan guru menekan tab <strong>Daftar Guru</strong> pada halaman masuk.
               </div>
             ) : (
               <div className="overflow-x-auto">

@@ -182,6 +182,13 @@ export function PengaturanPage({
                   <dd className="font-semibold capitalize">{currentUser.role}</dd>
                 </div>
               </dl>
+              {isAdmin ? (
+                <p className="mt-3 border-t border-slate-100 pt-3 text-xs leading-relaxed text-slate-600">
+                  Untuk mengundang guru baru, bagikan alamat{' '}
+                  <code className="font-mono text-slate-900">/?mode=daftar</code> atau
+                  salin tautannya dari menu <strong>Panel Admin</strong>.
+                </p>
+              ) : null}
             </div>
 
             <div className="rounded-xl border border-slate-200 p-5 text-xs">
